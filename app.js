@@ -10,6 +10,7 @@ const state = {
   filters: { keyStage: "", query: "" },
   selectedSlug: null,
   depFilter: "all", // active curriculum-thread filter for the dependency map
+  depView: "immediate", // "immediate" stepping stones or the "full" KS1-KS4 map
   drawConnectors: null, // currently mounted SVG connector renderer, if any
 };
 
@@ -285,6 +286,7 @@ function renderUnitList() {
 function selectUnit(slug) {
   state.selectedSlug = slug;
   state.depFilter = "all"; // a new unit brings a fresh set of threads
+  state.depView = "immediate"; // start from the focused stepping-stone view
   [...els.unitList.querySelectorAll(".unit-item")].forEach((btn) => {
     btn.setAttribute("aria-current", String(btn.dataset.slug === slug));
   });
@@ -302,7 +304,9 @@ function renderDetail(unit) {
     ? `<ul class="pk-list">${priorPoints.map((p) => `<li>${escapeHtml(p)}</li>`).join("")}</ul>`
     : `<p class="muted">No explicit prior knowledge requirements were provided for this unit. Use the thread progression below to see what leads into it.</p>`;
 
-  const threadBody = renderDependencyMap(unit);
+  const depThreads = buildDependencyThreads(unit);
+  const threadBody = renderDependencyMap(unit, depThreads);
+  const depHeadControls = depThreads.length ? renderViewToggle(state.depView) : "";
 
   const lessons = unit.lessons || [];
   const lessonsList = lessons.length
@@ -360,9 +364,12 @@ function renderDetail(unit) {
       <div class="card-body">${priorBody}</div>
     </div>
 
-    <div class="card">
-      <div class="card-head"><h3>Curriculum Thread Progression</h3></div>
-      <div class="card-body">${threadBody}</div>
+    <div class="card dep-card-wrap">
+      <div class="card-head">
+        <h3>Curriculum Thread Progression</h3>
+        ${depHeadControls}
+      </div>
+      <div class="card-body dep-body">${threadBody}</div>
     </div>
 
     <div class="card">
@@ -389,7 +396,6 @@ function renderDetail(unit) {
 /* --------------------------------------------- curriculum dependency map */
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-const KEY_STAGE_ORDER = ["eyfs", "ks1", "ks2", "ks3", "ks4"];
 // Subtle, accessible palette cycled across the threads of the selected unit.
 const THREAD_COLORS = [
   "#2f6f4f",
@@ -401,28 +407,47 @@ const THREAD_COLORS = [
   "#7a6a2f",
   "#5a6270",
 ];
+// Explicit numeric rank per key stage: Key Stage 1 = 1 ... Key Stage 4 = 4.
+const KEY_STAGE_NUMBERS = { eyfs: 0, ks1: 1, ks2: 2, ks3: 3, ks4: 4 };
+const KEY_STAGE_UNKNOWN = 99; // units we cannot place sort after every real stage
+const YEAR_UNKNOWN = 999; // ...and units with no year sort after every real year
+const IMMEDIATE_LIMIT = 3; // stepping-stone nodes shown per thread by default
 
-function parseYearNumber(yearTitle) {
-  const match = /(\d{1,2})/.exec(String(yearTitle || ""));
-  return match ? Number(match[1]) : null;
+/** Key Stage as an explicit number (Key Stage 1 = 1 ... Key Stage 4 = 4). */
+function keyStageNumber(node) {
+  if (!node) return KEY_STAGE_UNKNOWN;
+  const titleMatch = /key stage\s*(\d)/i.exec(String(node.keyStageTitle || ""));
+  if (titleMatch) return Number(titleMatch[1]);
+  const slug = String(node.keyStageSlug || "").toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(KEY_STAGE_NUMBERS, slug)) {
+    return KEY_STAGE_NUMBERS[slug];
+  }
+  return KEY_STAGE_UNKNOWN;
 }
 
-function keyStageRank(unit) {
-  const slug = String((unit && unit.keyStageSlug) || "").toLowerCase();
-  const index = KEY_STAGE_ORDER.indexOf(slug);
-  return index === -1 ? KEY_STAGE_ORDER.length : index;
+/** Year as a number, preferring the "year-N" slug then any digits in the title. */
+function yearNumber(node) {
+  if (!node) return null;
+  const slugMatch = /year-(\d{1,2})/.exec(String(node.yearSlug || ""));
+  if (slugMatch) return Number(slugMatch[1]);
+  const titleMatch = /(\d{1,2})/.exec(String(node.yearTitle || ""));
+  return titleMatch ? Number(titleMatch[1]) : null;
 }
 
-/** Sort thread members earliest -> latest: KS1 -> KS4, then by year/sequence. */
+/**
+ * Strict chronological order by (keyStageNumber, yearNumber, unitOrder):
+ * Year 1/2 always precede Year 3, and Year 10 units always come last.
+ * ``unitOrder`` is the source index, which preserves the thread's own sequence.
+ */
 function sortChronologically(units) {
   return units
     .map((unit, index) => ({ unit, index }))
     .sort((a, b) => {
-      const stageDiff = keyStageRank(a.unit) - keyStageRank(b.unit);
+      const stageDiff = keyStageNumber(a.unit) - keyStageNumber(b.unit);
       if (stageDiff) return stageDiff;
-      const yearDiff = (parseYearNumber(a.unit.yearTitle) ?? 999) - (parseYearNumber(b.unit.yearTitle) ?? 999);
+      const yearDiff = (yearNumber(a.unit) ?? YEAR_UNKNOWN) - (yearNumber(b.unit) ?? YEAR_UNKNOWN);
       if (yearDiff) return yearDiff;
-      return a.index - b.index; // preserves the thread's own sequence
+      return a.index - b.index;
     })
     .map((entry) => entry.unit);
 }
@@ -431,39 +456,70 @@ function currentUnit() {
   return (state.subjectData?.units || []).find((u) => u.slug === state.selectedSlug) || null;
 }
 
-/** Gather ALL threads for the unit, chronologically sorted, with a colour each. */
+/**
+ * Gather ALL threads for the unit, each rebuilt as one chronological sequence.
+ * The API's own prior/next split follows a scrambled thread order (a Year 3
+ * unit can even report position 1), so we re-merge every member and re-sort on
+ * (keyStageNumber, yearNumber, unitOrder) before splitting again. That is what
+ * lets a Year 3 unit correctly list the Year 1/2 units that precede it.
+ */
 function buildDependencyThreads(unit) {
   const progression = (unit.threadProgression || []).filter((t) => t && t.threadSlug);
   const orderedSlugs = [...new Set(progression.map((t) => t.threadSlug))].sort();
   const colorIndex = Object.fromEntries(orderedSlugs.map((slug, i) => [slug, i]));
 
+  const current = {
+    slug: unit.slug,
+    title: unit.title,
+    keyStageSlug: unit.keyStageSlug,
+    keyStageTitle: unit.keyStageTitle,
+    yearSlug: unit.yearSlug,
+    yearTitle: unit.yearTitle,
+  };
+
   return progression.map((thread) => {
     const index = colorIndex[thread.threadSlug];
+    const color = THREAD_COLORS[index % THREAD_COLORS.length];
+    const threadTitle = thread.threadTitle || thread.threadSlug;
+    const priorRaw = (thread.priorUnits || []).filter((u) => u && u.slug);
+    const nextRaw = (thread.nextUnits || []).filter((u) => u && u.slug);
+
+    const full = sortChronologically([...priorRaw, current, ...nextRaw]);
+    let position = full.findIndex((n) => n.slug === unit.slug);
+    if (position === -1) position = priorRaw.length; // fall back to the API's split
+
+    const tag = (node) => ({
+      ...node,
+      threadSlug: thread.threadSlug,
+      threadTitle,
+      colorIndex: index,
+      color,
+    });
+
     return {
       slug: thread.threadSlug,
-      title: thread.threadTitle || thread.threadSlug,
+      title: threadTitle,
       colorIndex: index,
-      color: THREAD_COLORS[index % THREAD_COLORS.length],
-      prior: sortChronologically((thread.priorUnits || []).filter((u) => u && u.slug)),
-      next: sortChronologically((thread.nextUnits || []).filter((u) => u && u.slug)),
+      color,
+      prior: full.slice(0, position).map(tag),
+      next: full.slice(position + 1).map(tag),
     };
   });
 }
 
-/** Merge the prior (or next) units of the included threads, de-duplicated. */
-function collectThreadNodes(threads, side, activeThread) {
+/**
+ * Merge + de-duplicate the prior (or next) units of the included threads.
+ * When ``limit`` is given, keep only the units nearest the current unit -
+ * the last ``limit`` predecessors / first ``limit`` successors per thread.
+ */
+function collectThreadNodes(threads, side, activeThread, limit) {
   const included = threads.filter((t) => activeThread === "all" || t.slug === activeThread);
   const bySlug = new Map();
   included.forEach((thread) => {
-    (side === "prior" ? thread.prior : thread.next).forEach((node) => {
-      if (bySlug.has(node.slug)) return;
-      bySlug.set(node.slug, {
-        ...node,
-        threadSlug: thread.slug,
-        threadTitle: thread.title,
-        colorIndex: thread.colorIndex,
-        color: thread.color,
-      });
+    const list = side === "prior" ? thread.prior : thread.next;
+    const picked = limit == null ? list : side === "prior" ? list.slice(-limit) : list.slice(0, limit);
+    picked.forEach((node) => {
+      if (!bySlug.has(node.slug)) bySlug.set(node.slug, node);
     });
   });
   return sortChronologically([...bySlug.values()]);
@@ -485,16 +541,19 @@ function renderDepNode(node, side, availableSlugs) {
   return `<div ${attrs} title="This unit belongs to another subject and isn’t loaded here.">${body}</div>`;
 }
 
-function renderDepCenter(unit) {
+function renderDepCenter(unit, step) {
   const ks = [unit.keyStageTitle, unit.yearTitle].filter(Boolean).join(" · ");
   const priorCount = (unit.priorKnowledge || []).length;
   const badge = priorCount
     ? `<span class="dep-badge">${priorCount} prior knowledge point${priorCount === 1 ? "" : "s"}</span>`
     : `<span class="dep-badge dep-badge-muted">No prior knowledge listed</span>`;
+  const stepTag =
+    step && step.total > 1 ? `<span class="dep-step">Step ${step.step} of ${step.total}</span>` : "";
   return `<div class="dep-card dep-card-current dep-node" data-side="current" data-slug="${escapeHtml(unit.slug)}">
       ${ks ? `<span class="dep-card-ks">${escapeHtml(ks)}</span>` : ""}
       <span class="dep-card-title">${escapeHtml(unit.title)}</span>
       ${badge}
+      ${stepTag}
     </div>`;
 }
 
@@ -514,6 +573,19 @@ function renderThreadPills(threads, active) {
     </div>`;
 }
 
+function renderViewToggle(view) {
+  const full = view === "full";
+  return `<div class="dep-view-toggle" role="group" aria-label="Progression detail">
+      <button type="button" class="dep-toggle-btn${full ? "" : " is-active"}" data-view="immediate" aria-pressed="${!full}">Immediate Steps</button>
+      <button type="button" class="dep-toggle-btn${full ? " is-active" : ""}" data-view="full" aria-pressed="${full}">Full KS1–KS4 Map</button>
+    </div>`;
+}
+
+function renderMorePill(count, when) {
+  const label = `+${count} ${when} unit${count === 1 ? "" : "s"}`;
+  return `<button type="button" class="dep-more" data-view="full" aria-label="Show all ${when} units">${label}</button>`;
+}
+
 function renderSvgDefs(threads) {
   const seen = new Set();
   const markers = [];
@@ -530,8 +602,7 @@ function renderSvgDefs(threads) {
   return `<defs>${markers.join("")}</defs>`;
 }
 
-function renderDependencyMap(unit) {
-  const threads = buildDependencyThreads(unit);
+function renderDependencyMap(unit, threads) {
   if (!threads.length) {
     return `<p class="muted">This unit is not linked to any curriculum threads, so no dependency map is available.</p>`;
   }
@@ -541,34 +612,44 @@ function renderDependencyMap(unit) {
   state.depFilter = active;
 
   const availableSlugs = new Set((state.subjectData?.units || []).map((u) => u.slug));
-  const priorNodes = collectThreadNodes(threads, "prior", active);
-  const nextNodes = collectThreadNodes(threads, "next", active);
+  const priorAll = collectThreadNodes(threads, "prior", active);
+  const nextAll = collectThreadNodes(threads, "next", active);
+  const full = state.depView === "full";
+  // Default to the nearest stepping stones; the toggle expands to every unit.
+  const priorShown = full ? priorAll : collectThreadNodes(threads, "prior", active, IMMEDIATE_LIMIT);
+  const nextShown = full ? nextAll : collectThreadNodes(threads, "next", active, IMMEDIATE_LIMIT);
+  const earlierHidden = priorAll.length - priorShown.length;
+  const laterHidden = nextAll.length - nextShown.length;
+  // Step index is recomputed from the chronologically-sorted sequence.
+  const step = { step: priorAll.length + 1, total: priorAll.length + 1 + nextAll.length };
   const scope = active === "all" ? "linked threads" : "this thread";
 
-  const priorCol = priorNodes.length
-    ? priorNodes.map((n) => renderDepNode(n, "prior", availableSlugs)).join("")
+  const priorCol = priorShown.length
+    ? `${earlierHidden > 0 ? renderMorePill(earlierHidden, "earlier") : ""}${priorShown
+        .map((n) => renderDepNode(n, "prior", availableSlugs))
+        .join("")}`
     : `<div class="dep-empty">No earlier units in ${scope}.</div>`;
-  const nextCol = nextNodes.length
-    ? nextNodes.map((n) => renderDepNode(n, "next", availableSlugs)).join("")
+  const nextCol = nextShown.length
+    ? `${nextShown.map((n) => renderDepNode(n, "next", availableSlugs)).join("")}${
+        laterHidden > 0 ? renderMorePill(laterHidden, "later") : ""
+      }`
     : `<div class="dep-empty">No follow-on units in ${scope}.</div>`;
 
   return `
     ${renderThreadPills(threads, active)}
-    <div class="dep-map" id="dep-map">
+    <div class="dep-map" id="dep-map" data-view="${full ? "full" : "immediate"}">
       <svg class="dep-svg" aria-hidden="true" focusable="false">${renderSvgDefs(threads)}<g class="dep-links"></g></svg>
       <div class="dep-grid">
         <div class="dep-col dep-col-prior">
-          <h4 class="dep-col-title">Feeds Into This · Prior Units</h4>
+          <h4 class="dep-col-title">${full ? "Prior Units · KS1–KS4" : "Direct Prerequisites"}</h4>
           <div class="dep-stack">${priorCol}</div>
         </div>
-        <div class="dep-stage-arrow" aria-hidden="true">↓</div>
         <div class="dep-col dep-col-current">
-          <h4 class="dep-col-title">Current Focus</h4>
-          <div class="dep-stack">${renderDepCenter(unit)}</div>
+          <h4 class="dep-col-title">Current Unit</h4>
+          <div class="dep-stack">${renderDepCenter(unit, step)}</div>
         </div>
-        <div class="dep-stage-arrow" aria-hidden="true">↓</div>
         <div class="dep-col dep-col-next">
-          <h4 class="dep-col-title">Leads To · Next Units</h4>
+          <h4 class="dep-col-title">${full ? "Next Units · KS1–KS4" : "Immediate Next Steps"}</h4>
           <div class="dep-stack">${nextCol}</div>
         </div>
       </div>
@@ -586,16 +667,35 @@ function drawConnectors() {
   if (!svg || !group || !center) return;
 
   const mapRect = map.getBoundingClientRect();
-  const cRect = center.getBoundingClientRect();
-  const centerLeft = { x: cRect.left - mapRect.left, y: cRect.top - mapRect.top + cRect.height / 2 };
-  const centerRight = { x: cRect.right - mapRect.left, y: centerLeft.y };
-
   group.innerHTML = "";
 
-  const makePath = (fromX, fromY, toX, toY, color, markerId) => {
-    const bend = Math.max(24, Math.abs(toX - fromX) * 0.5);
+  const box = (node) => {
+    const r = node.getBoundingClientRect();
+    return {
+      color: node.dataset.threadColor || "#8a978f",
+      markerId: `dep-arrow-${node.dataset.threadIndex ?? "fallback"}`,
+      left: r.left - mapRect.left,
+      right: r.right - mapRect.left,
+      top: r.top - mapRect.top,
+      bottom: r.bottom - mapRect.top,
+      cx: r.left - mapRect.left + r.width / 2,
+      cy: r.top - mapRect.top + r.height / 2,
+    };
+  };
+
+  // Horizontal curves bend along X; the stacked mobile layout bends along Y.
+  const makePath = (from, to, color, markerId, vertical) => {
+    const d = vertical
+      ? (() => {
+          const bend = Math.max(18, Math.abs(to.y - from.y) * 0.5);
+          return `M ${from.x} ${from.y} C ${from.x} ${from.y + bend} ${to.x} ${to.y - bend} ${to.x} ${to.y}`;
+        })()
+      : (() => {
+          const bend = Math.max(24, Math.abs(to.x - from.x) * 0.5);
+          return `M ${from.x} ${from.y} C ${from.x + bend} ${from.y} ${to.x - bend} ${to.y} ${to.x} ${to.y}`;
+        })();
     const path = document.createElementNS(SVG_NS, "path");
-    path.setAttribute("d", `M ${fromX} ${fromY} C ${fromX + bend} ${fromY} ${toX - bend} ${toY} ${toX} ${toY}`);
+    path.setAttribute("d", d);
     path.setAttribute("fill", "none");
     path.setAttribute("stroke", color);
     path.setAttribute("stroke-width", "2");
@@ -605,28 +705,43 @@ function drawConnectors() {
     group.appendChild(path);
   };
 
-  const anchor = (node) => {
-    const r = node.getBoundingClientRect();
-    return {
-      color: node.dataset.threadColor || "#8a978f",
-      markerId: `dep-arrow-${node.dataset.threadIndex ?? "fallback"}`,
-      left: r.left - mapRect.left,
-      right: r.right - mapRect.left,
-      y: r.top - mapRect.top + r.height / 2,
-    };
-  };
+  const centerBox = box(center);
+  const priorNodes = [...map.querySelectorAll('.dep-node[data-side="prior"]')];
+  const nextNodes = [...map.querySelectorAll('.dep-node[data-side="next"]')];
 
-  map.querySelectorAll('.dep-node[data-side="prior"]').forEach((node) => {
-    const a = anchor(node);
-    makePath(a.right, a.y, centerLeft.x, centerLeft.y, a.color, a.markerId);
+  // Detect the narrow-viewport layout: if the prior units stack above the
+  // current unit, draw centred vertical arrows instead of left-to-right curves.
+  const centerTopAbsolute = center.getBoundingClientRect().top;
+  const stacked = priorNodes.some(
+    (node) => node.getBoundingClientRect().bottom <= centerTopAbsolute + 1
+  );
+
+  priorNodes.forEach((node) => {
+    const b = box(node);
+    if (stacked) {
+      makePath({ x: b.cx, y: b.bottom }, { x: centerBox.cx, y: centerBox.top }, b.color, b.markerId, true);
+    } else {
+      makePath({ x: b.right, y: b.cy }, { x: centerBox.left, y: centerBox.cy }, b.color, b.markerId, false);
+    }
   });
-  map.querySelectorAll('.dep-node[data-side="next"]').forEach((node) => {
-    const a = anchor(node);
-    makePath(centerRight.x, centerRight.y, a.left, a.y, a.color, a.markerId);
+  nextNodes.forEach((node) => {
+    const b = box(node);
+    if (stacked) {
+      makePath({ x: centerBox.cx, y: centerBox.bottom }, { x: b.cx, y: b.top }, b.color, b.markerId, true);
+    } else {
+      makePath({ x: centerBox.right, y: centerBox.cy }, { x: b.left, y: b.cy }, b.color, b.markerId, false);
+    }
   });
 }
 
 function onDetailClick(event) {
+  const toggle = event.target.closest(".dep-toggle-btn, .dep-more");
+  if (toggle && toggle.dataset.view) {
+    state.depView = toggle.dataset.view;
+    const unit = currentUnit();
+    if (unit) renderDetail(unit);
+    return;
+  }
   const pill = event.target.closest(".dep-pill");
   if (pill && pill.dataset.thread) {
     state.depFilter = pill.dataset.thread;
