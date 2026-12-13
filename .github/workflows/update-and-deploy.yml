@@ -1,0 +1,63 @@
+name: Update curriculum data & deploy
+
+# Runs:
+#   - manually from the Actions tab (Run workflow button)
+#   - every Sunday at 02:00 UTC
+#   - on every push to main
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 2 * * 0"
+  push:
+    branches:
+      - main
+
+# Allow the workflow to publish to GitHub Pages.
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Only one Pages deployment at a time; don't cancel an in-progress deploy.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: scripts/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r scripts/requirements.txt
+
+      - name: Fetch Oak curriculum data
+        env:
+          OAK_API_KEY: ${{ secrets.OAK_API_KEY }}
+        run: python scripts/fetch_oak_data.py
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload static site artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          # The whole repo root is the static site: index.html, styles.css,
+          # app.js and the freshly generated data/ folder.
+          path: "."
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

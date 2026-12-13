@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Look up the prerequisite prior knowledge required before teaching an Oak National Academy unit." />
+  <title>Prior Knowledge Lookup · Oak Curriculum</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f6f4f'/%3E%3Cpath d='M9 11h14M9 16h14M9 21h9' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E" />
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">PK</span>
+        <div class="brand-text">
+          <h1>Prior Knowledge Lookup</h1>
+          <p class="tagline">What pupils need to already know before you teach a unit</p>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+    <section class="controls" aria-label="Filter and search">
+      <div class="field">
+        <label for="subject-select">Subject</label>
+        <select id="subject-select" disabled>
+          <option value="">Loading…</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="keystage-select">Key Stage</label>
+        <select id="keystage-select" disabled>
+          <option value="">All key stages</option>
+        </select>
+      </div>
+      <div class="field field-search">
+        <label for="search-input">Search units &amp; topics</label>
+        <input id="search-input" type="search" placeholder="e.g. variables, iteration, networks…" autocomplete="off" disabled />
+      </div>
+    </section>
+
+    <div id="banner" class="banner" role="status" hidden></div>
+
+    <div id="content" class="layout" hidden>
+      <aside class="unit-list-panel" aria-label="Units">
+        <div class="panel-head">
+          <h2>Units</h2>
+          <span id="unit-count" class="count-pill"></span>
+        </div>
+        <ul id="unit-list" class="unit-list"></ul>
+        <p id="unit-list-empty" class="empty-note" hidden>No units match your filters.</p>
+      </aside>
+
+      <section id="detail" class="detail-panel" aria-live="polite">
+        <div id="detail-empty" class="placeholder">
+          <p>Select a unit from the list to see its required prior knowledge.</p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <span id="sync-badge" class="sync-badge" hidden></span>
+      <span class="footer-source">
+        Curriculum data from the
+        <a href="https://open-api.thenational.academy/" target="_blank" rel="noopener">Oak National Academy API</a>.
+      </span>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
