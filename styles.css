@@ -136,20 +136,25 @@ body {
 }
 
 /* ---------------------------------------------------------------- layout */
-.layout {
+/* Two-row dashboard: a 380px units column beside the unit header / prior
+   knowledge card, then full-width progression + summary cards underneath. */
+.dashboard {
   display: grid;
-  grid-template-columns: 340px 1fr;
+  grid-template-columns: 380px 1fr;
   gap: 1.5rem;
-  align-items: start;
+  align-items: stretch;
 }
+.dashboard > * { min-width: 0; }
+.dashboard > .card { margin-bottom: 0; }
+.dep-card-wrap,
+.summary-card { grid-column: 1 / -1; }
+
 .unit-list-panel {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
-  position: sticky;
-  top: 1rem;
-  max-height: calc(100vh - 2rem);
+  max-height: 440px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -207,7 +212,10 @@ body {
 .empty-note { padding: 1rem; color: var(--ink-soft); font-size: 0.9rem; }
 
 /* ---------------------------------------------------------------- detail */
-.detail-panel { min-width: 0; }
+/* #detail uses display:contents so its rendered cards become direct grid
+   items of the .dashboard, letting the progression + summary cards span the
+   full container width beneath the two top-row cards. */
+.detail-panel { display: contents; }
 .placeholder {
   background: var(--surface);
   border: 1px dashed var(--line);
@@ -217,16 +225,36 @@ body {
   color: var(--ink-soft);
 }
 
+/* Top-right card: unit header + required prior knowledge, capped so it lines
+   up with the fixed-height Units box beside it. */
+.card.detail-top {
+  display: flex;
+  flex-direction: column;
+  max-height: 440px;
+}
 .detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.1rem 1.2rem;
+  border-bottom: 1px solid var(--line);
   background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 1.2rem 1.3rem;
-  box-shadow: var(--shadow);
-  margin-bottom: 1rem;
 }
 .detail-head h2 { margin: 0 0 0.35rem; font-size: 1.35rem; letter-spacing: -0.01em; }
+.detail-head-text { min-width: 0; }
 .detail-meta { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.detail-top-body { padding: 1.1rem 1.2rem; overflow-y: auto; flex: 1 1 auto; }
+.pk-head { display: flex; flex-direction: column; gap: 0.15rem; margin-bottom: 0.7rem; }
+.pk-head h3 {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--green-dark);
+}
+.pk-head .hint { font-size: 0.8rem; color: var(--green-dark); font-weight: 600; }
 .pill {
   font-size: 0.76rem;
   font-weight: 700;
@@ -264,6 +292,8 @@ body {
 .card.prior .card-head { background: var(--green-soft); }
 .card.prior .card-head h3 { color: var(--green-dark); }
 .card.prior .card-head .hint { font-size: 0.8rem; color: var(--green-dark); font-weight: 600; }
+.card.prior .detail-head { background: var(--green-soft); }
+.card.prior .detail-head h2 { color: var(--green-dark); }
 
 .pk-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.55rem; }
 .pk-list li {
@@ -555,8 +585,11 @@ ol.lesson-list li { margin: 0.25rem 0; }
 
 @media (max-width: 860px) {
   .controls { grid-template-columns: 1fr; }
-  .layout { grid-template-columns: 1fr; }
-  .unit-list-panel { position: static; max-height: 340px; }
+  /* Stack the two top-row cards; the full-width progression + summary cards
+     already span 1 / -1, which on a single column is simply full width. */
+  .dashboard { grid-template-columns: 1fr; }
+  .unit-list-panel { max-height: 300px; }
+  .card.detail-top { max-height: none; }
 }
 
 /* Narrow viewports: stack the three dependency stages into a

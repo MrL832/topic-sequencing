@@ -12,6 +12,7 @@ const state = {
   depFilter: "all", // active curriculum-thread filter for the dependency map
   depView: "immediate", // "immediate" stepping stones or the "full" KS1-KS4 map
   drawConnectors: null, // currently mounted SVG connector renderer, if any
+  depObserver: null, // ResizeObserver keeping the connectors aligned
 };
 
 const els = {
@@ -344,35 +345,36 @@ function renderDetail(unit) {
   }
 
   els.detail.innerHTML = `
-    <div class="detail-head">
-      <h2>${escapeHtml(unit.title)}</h2>
-      <div class="detail-meta">
-        <span class="pill subject">${escapeHtml(subjectTitle)}</span>
-        <span class="pill">${escapeHtml(unit.keyStageTitle || "")}</span>
-        <span class="pill">${escapeHtml(unit.yearTitle || "")}</span>
-      </div>
-    </div>
-
-    <div class="card prior">
-      <div class="card-head">
-        <div>
+    <section class="card detail-top prior" aria-label="Unit header and required prior knowledge">
+      <header class="detail-head">
+        <div class="detail-head-text">
+          <h2>${escapeHtml(unit.title)}</h2>
+          <div class="detail-meta">
+            <span class="pill subject">${escapeHtml(subjectTitle)}</span>
+            <span class="pill">${escapeHtml(unit.keyStageTitle || "")}</span>
+            <span class="pill">${escapeHtml(unit.yearTitle || "")}</span>
+          </div>
+        </div>
+        <button type="button" class="btn btn-primary" id="copy-btn">Copy Prior Knowledge Checklist</button>
+      </header>
+      <div class="detail-top-body">
+        <div class="pk-head">
           <h3>Required Prior Knowledge</h3>
           <span class="hint">Check pupils have this before planning your lesson</span>
         </div>
-        <button type="button" class="btn btn-primary" id="copy-btn">Copy Prior Knowledge Checklist</button>
+        ${priorBody}
       </div>
-      <div class="card-body">${priorBody}</div>
-    </div>
+    </section>
 
-    <div class="card dep-card-wrap">
+    <section class="card dep-card-wrap" aria-label="Curriculum thread progression">
       <div class="card-head">
         <h3>Curriculum Thread Progression</h3>
         ${depHeadControls}
       </div>
       <div class="card-body dep-body">${threadBody}</div>
-    </div>
+    </section>
 
-    <div class="card">
+    <section class="card summary-card" aria-label="Unit summary and lesson sequence">
       <div class="card-head"><h3>Unit Summary &amp; Lesson Sequence</h3></div>
       <div class="card-body">
         ${unit.description ? `<p>${escapeHtml(unit.description)}</p>` : `<p class="muted">No unit description available.</p>`}
@@ -382,15 +384,25 @@ function renderDetail(unit) {
           <div class="lessons-body">${lessonsList}</div>
         </details>
       </div>
-    </div>`;
+    </section>`;
 
   const copyBtn = document.getElementById("copy-btn");
   if (copyBtn) copyBtn.addEventListener("click", () => copyChecklist(unit, copyBtn));
 
-  // Mount the SVG connector drawing for this render and paint it once laid out.
+  // Mount the SVG connector drawing for this render and paint it once the new
+  // full-width geometry has laid out.
   state.drawConnectors = drawConnectors;
   const schedule = window.requestAnimationFrame || ((cb) => setTimeout(cb, 0));
   schedule(() => drawConnectors());
+
+  // Keep the connectors aligned when the map's own box changes size (fonts
+  // loading, the units panel scrolling, the viewport crossing a breakpoint).
+  const map = document.getElementById("dep-map");
+  if (map && typeof window.ResizeObserver === "function") {
+    if (state.depObserver) state.depObserver.disconnect();
+    state.depObserver = new window.ResizeObserver(() => drawConnectors());
+    state.depObserver.observe(map);
+  }
 }
 
 /* --------------------------------------------- curriculum dependency map */
@@ -436,20 +448,31 @@ function yearNumber(node) {
 }
 
 /**
+ * Chronological key ``(keyStageNumber, yearNumber, unitOrder)``. ``unitOrder``
+ * is the unit's position inside its thread sequence and only arbitrates ties on
+ * key stage + year, so the ordering is fully deterministic.
+ */
+function chronologyKey(node, fallbackOrder = 0) {
+  const order = node && node.unitOrder != null ? Number(node.unitOrder) : fallbackOrder;
+  return [keyStageNumber(node), yearNumber(node) ?? YEAR_UNKNOWN, order];
+}
+
+/** Lexicographic comparison of two chronology keys. */
+function cmpChronoKeys(a, b) {
+  for (let i = 0; i < 3; i += 1) {
+    if (a[i] !== b[i]) return a[i] - b[i];
+  }
+  return 0;
+}
+
+/**
  * Strict chronological order by (keyStageNumber, yearNumber, unitOrder):
  * Year 1/2 always precede Year 3, and Year 10 units always come last.
- * ``unitOrder`` is the source index, which preserves the thread's own sequence.
  */
 function sortChronologically(units) {
   return units
     .map((unit, index) => ({ unit, index }))
-    .sort((a, b) => {
-      const stageDiff = keyStageNumber(a.unit) - keyStageNumber(b.unit);
-      if (stageDiff) return stageDiff;
-      const yearDiff = (yearNumber(a.unit) ?? YEAR_UNKNOWN) - (yearNumber(b.unit) ?? YEAR_UNKNOWN);
-      if (yearDiff) return yearDiff;
-      return a.index - b.index;
-    })
+    .sort((a, b) => cmpChronoKeys(chronologyKey(a.unit, a.index), chronologyKey(b.unit, b.index)))
     .map((entry) => entry.unit);
 }
 
@@ -458,11 +481,14 @@ function currentUnit() {
 }
 
 /**
- * Gather ALL threads for the unit, each rebuilt as one chronological sequence.
- * The API's own prior/next split follows a scrambled thread order (a Year 3
- * unit can even report position 1), so we re-merge every member and re-sort on
- * (keyStageNumber, yearNumber, unitOrder) before splitting again. That is what
- * lets a Year 3 unit correctly list the Year 1/2 units that precede it.
+ * Gather ALL threads for the unit and split each into prior / next members
+ * STRICTLY by chronology. The API's own prior/next split follows a scrambled
+ * thread order (a Year 3 unit can even report position 1), so instead we
+ * rebuild each thread's sequence, stamp every member with its ``unitOrder``,
+ * and keep as "prior" only the members whose
+ * ``(keyStageNumber, yearNumber, unitOrder)`` is *lower* than the active
+ * unit's - everything higher goes to "next". That is what guarantees a Year 2
+ * unit never lists a Year 3/9/10 unit as prior knowledge.
  */
 function buildDependencyThreads(unit) {
   const progression = (unit.threadProgression || []).filter((t) => t && t.threadSlug);
@@ -485,9 +511,25 @@ function buildDependencyThreads(unit) {
     const priorRaw = (thread.priorUnits || []).filter((u) => u && u.slug);
     const nextRaw = (thread.nextUnits || []).filter((u) => u && u.slug);
 
-    const full = sortChronologically([...priorRaw, current, ...nextRaw]);
-    let position = full.findIndex((n) => n.slug === unit.slug);
-    if (position === -1) position = priorRaw.length; // fall back to the API's split
+    // Rebuild the thread order (prior..., current, next...) so every member has
+    // a deterministic ``unitOrder`` alongside its key stage + year.
+    const sequence = [...priorRaw, current, ...nextRaw];
+    const meIndex = sequence.findIndex((node) => node && node.slug === unit.slug);
+    const me = sequence[meIndex] || { ...current };
+    const meKey = chronologyKey({ ...me, unitOrder: Math.max(0, meIndex) });
+
+    const seen = new Set([unit.slug]);
+    const prior = [];
+    const next = [];
+    sequence.forEach((node, i) => {
+      if (!node || !node.slug || seen.has(node.slug)) return;
+      seen.add(node.slug);
+      // Classify STRICTLY by (keyStageNumber, yearNumber, unitOrder): anything
+      // that precedes the active unit is prior, anything that follows is next.
+      const cmp = cmpChronoKeys(chronologyKey({ ...node, unitOrder: i }), meKey);
+      if (cmp < 0) prior.push(node);
+      else if (cmp > 0) next.push(node);
+    });
 
     const tag = (node) => ({
       ...node,
@@ -502,8 +544,8 @@ function buildDependencyThreads(unit) {
       title: threadTitle,
       colorIndex: index,
       color,
-      prior: full.slice(0, position).map(tag),
-      next: full.slice(position + 1).map(tag),
+      prior: sortChronologically(prior).map(tag),
+      next: sortChronologically(next).map(tag),
     };
   });
 }
@@ -629,12 +671,12 @@ function renderDependencyMap(unit, threads) {
     ? `${earlierHidden > 0 ? renderMorePill(earlierHidden, "earlier") : ""}${priorShown
         .map((n) => renderDepNode(n, "prior", availableSlugs))
         .join("")}`
-    : `<div class="dep-empty">No earlier units in ${scope}.</div>`;
+    : `<div class="dep-empty">No prior units feed into this unit yet.</div>`;
   const nextCol = nextShown.length
     ? `${nextShown.map((n) => renderDepNode(n, "next", availableSlugs)).join("")}${
         laterHidden > 0 ? renderMorePill(laterHidden, "later") : ""
       }`
-    : `<div class="dep-empty">No follow-on units in ${scope}.</div>`;
+    : `<div class="dep-empty">No follow-on units in ${scope} yet.</div>`;
 
   return `
     ${renderThreadPills(threads, active)}
@@ -642,15 +684,15 @@ function renderDependencyMap(unit, threads) {
       <svg class="dep-svg" aria-hidden="true" focusable="false">${renderSvgDefs(threads)}<g class="dep-links"></g></svg>
       <div class="dep-grid">
         <div class="dep-col dep-col-prior">
-          <h4 class="dep-col-title">${full ? "Prior Units · KS1–KS4" : "Direct Prerequisites"}</h4>
+          <h4 class="dep-col-title">Feeds Into This · Prior Units</h4>
           <div class="dep-stack">${priorCol}</div>
         </div>
         <div class="dep-col dep-col-current">
-          <h4 class="dep-col-title">Current Unit</h4>
+          <h4 class="dep-col-title">Current Focus</h4>
           <div class="dep-stack">${renderDepCenter(unit, step)}</div>
         </div>
         <div class="dep-col dep-col-next">
-          <h4 class="dep-col-title">${full ? "Next Units · KS1–KS4" : "Immediate Next Steps"}</h4>
+          <h4 class="dep-col-title">Leads To · Next Units</h4>
           <div class="dep-stack">${nextCol}</div>
         </div>
       </div>
