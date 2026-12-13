@@ -345,7 +345,42 @@ body {
   flex: none;
 }
 
-.dep-map { position: relative; }
+/* Immediate vs full-map toggle (lives in the card header) */
+.dep-view-toggle {
+  display: inline-flex;
+  gap: 0.15rem;
+  padding: 0.15rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #f4f7f5;
+}
+.dep-toggle-btn {
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border: 0;
+  background: transparent;
+  color: var(--ink-soft);
+  border-radius: 999px;
+  padding: 0.3rem 0.7rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dep-toggle-btn:hover { color: var(--ink); }
+.dep-toggle-btn.is-active { background: var(--green); color: #fff; }
+
+/* The graph fills the whole panel and sits on a subtle node-canvas grid. */
+.dep-body { padding: 1rem 1.1rem 1.2rem; }
+.dep-map {
+  position: relative;
+  width: 100%;
+  padding: 1.1rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background-color: #fcfdfc;
+  background-image: radial-gradient(rgba(47, 111, 79, 0.16) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
 .dep-svg {
   position: absolute;
   inset: 0;
@@ -361,9 +396,10 @@ body {
   z-index: 1;
   display: flex;
   align-items: flex-start;
-  gap: 1rem;
+  gap: 2.5rem;
 }
 .dep-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
+.dep-col-current { flex: 1.15 1 0; }
 .dep-col-title {
   margin: 0 0 0.6rem;
   font-size: 0.72rem;
@@ -432,7 +468,30 @@ button.dep-card.is-clickable:focus-visible { outline: 2px solid var(--green); ou
   color: var(--ink-soft);
   font-size: 0.83rem;
 }
-.dep-stage-arrow { display: none; }
+.dep-step {
+  align-self: flex-start;
+  margin-top: 0.25rem;
+  background: #fff;
+  border: 1px solid var(--green);
+  color: var(--green-dark);
+  font-size: 0.7rem;
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 0.1rem 0.6rem;
+}
+.dep-more {
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--green-dark);
+  background: #fff;
+  border: 1px dashed var(--green);
+  border-radius: 999px;
+  padding: 0.3rem 0.7rem;
+  cursor: pointer;
+  text-align: center;
+}
+.dep-more:hover { background: var(--green-soft); }
 .dep-note { margin: 0.8rem 0 0; font-size: 0.82rem; color: var(--amber); }
 
 @keyframes dep-pop {
@@ -500,15 +559,13 @@ ol.lesson-list li { margin: 0.25rem 0; }
   .unit-list-panel { position: static; max-height: 340px; }
 }
 
-/* Mobile fallback: stack the three dependency stages vertically. */
-@media (max-width: 768px) {
-  .dep-grid { flex-direction: column; align-items: stretch; }
-  .dep-svg { display: none; }
-  .dep-stage-arrow {
-    display: block;
-    text-align: center;
-    color: var(--ink-soft);
-    font-size: 1.4rem;
-    line-height: 1;
-  }
+/* Narrow viewports: stack the three dependency stages into a
+   Prior ↓ Current ↓ Next vertical flow (the SVG stays visible so the
+   centred connector arrows are still drawn by app.js). */
+@media (max-width: 900px) {
+  .dep-map { padding: 1.2rem 0.9rem; }
+  .dep-grid { flex-direction: column; align-items: center; gap: 1.7rem; }
+  .dep-col { width: 100%; max-width: 440px; }
+  .dep-col-title { text-align: center; }
+  .dep-stack { align-items: stretch; }
 }
