@@ -9,6 +9,8 @@ const state = {
   subjectData: null,
   filters: { keyStage: "", query: "" },
   selectedSlug: null,
+  depFilter: "all", // active curriculum-thread filter for the dependency map
+  drawConnectors: null, // currently mounted SVG connector renderer, if any
 };
 
 const els = {
@@ -159,6 +161,17 @@ async function init() {
     renderUnitList();
   });
 
+  // The detail panel is re-rendered wholesale, so use event delegation for the
+  // dependency-map thread pills and click-to-traverse nodes.
+  els.detail.addEventListener("click", onDetailClick);
+
+  // Keep the SVG connectors in sync with the layout on resize (debounced).
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => state.drawConnectors && state.drawConnectors(), 120);
+  });
+
   await loadSubject(meta.subjects[0].slug);
 }
 
@@ -271,6 +284,7 @@ function renderUnitList() {
 
 function selectUnit(slug) {
   state.selectedSlug = slug;
+  state.depFilter = "all"; // a new unit brings a fresh set of threads
   [...els.unitList.querySelectorAll(".unit-item")].forEach((btn) => {
     btn.setAttribute("aria-current", String(btn.dataset.slug === slug));
   });
@@ -288,7 +302,7 @@ function renderDetail(unit) {
     ? `<ul class="pk-list">${priorPoints.map((p) => `<li>${escapeHtml(p)}</li>`).join("")}</ul>`
     : `<p class="muted">No explicit prior knowledge requirements were provided for this unit. Use the thread progression below to see what leads into it.</p>`;
 
-  const threadBody = renderThreadProgression(unit);
+  const threadBody = renderDependencyMap(unit);
 
   const lessons = unit.lessons || [];
   const lessonsList = lessons.length
@@ -365,67 +379,287 @@ function renderDetail(unit) {
 
   const copyBtn = document.getElementById("copy-btn");
   if (copyBtn) copyBtn.addEventListener("click", () => copyChecklist(unit, copyBtn));
+
+  // Mount the SVG connector drawing for this render and paint it once laid out.
+  state.drawConnectors = drawConnectors;
+  const schedule = window.requestAnimationFrame || ((cb) => setTimeout(cb, 0));
+  schedule(() => drawConnectors());
 }
 
-function renderThreadChips(units, mode, max = 5) {
-  if (!units.length) return "";
-  const shown = mode === "prior" ? units.slice(-max) : units.slice(0, max);
-  const extra = units.length - shown.length;
-  const chips = shown
-    .map((u) => {
-      const ks = [u.keyStageTitle, u.yearTitle].filter(Boolean).join(" · ");
-      return `<div class="thread-unit ${mode === "next" ? "next" : ""}">
-        ${ks ? `<span class="tu-ks">${escapeHtml(ks)}</span>` : ""}${escapeHtml(u.title)}
-      </div>`;
+/* --------------------------------------------- curriculum dependency map */
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+const KEY_STAGE_ORDER = ["eyfs", "ks1", "ks2", "ks3", "ks4"];
+// Subtle, accessible palette cycled across the threads of the selected unit.
+const THREAD_COLORS = [
+  "#2f6f4f",
+  "#b26a00",
+  "#3a6ea5",
+  "#8a4f9e",
+  "#c0453b",
+  "#0f8a7a",
+  "#7a6a2f",
+  "#5a6270",
+];
+
+function parseYearNumber(yearTitle) {
+  const match = /(\d{1,2})/.exec(String(yearTitle || ""));
+  return match ? Number(match[1]) : null;
+}
+
+function keyStageRank(unit) {
+  const slug = String((unit && unit.keyStageSlug) || "").toLowerCase();
+  const index = KEY_STAGE_ORDER.indexOf(slug);
+  return index === -1 ? KEY_STAGE_ORDER.length : index;
+}
+
+/** Sort thread members earliest -> latest: KS1 -> KS4, then by year/sequence. */
+function sortChronologically(units) {
+  return units
+    .map((unit, index) => ({ unit, index }))
+    .sort((a, b) => {
+      const stageDiff = keyStageRank(a.unit) - keyStageRank(b.unit);
+      if (stageDiff) return stageDiff;
+      const yearDiff = (parseYearNumber(a.unit.yearTitle) ?? 999) - (parseYearNumber(b.unit.yearTitle) ?? 999);
+      if (yearDiff) return yearDiff;
+      return a.index - b.index; // preserves the thread's own sequence
     })
-    .join("");
-  const more = extra > 0
-    ? `<div class="thread-unit muted">+${extra} ${mode === "prior" ? "earlier" : "later"} unit${extra === 1 ? "" : "s"}</div>`
-    : "";
-  return mode === "prior" ? more + chips : chips + more;
+    .map((entry) => entry.unit);
 }
 
-function renderThreadProgression(unit) {
-  const progression = unit.threadProgression || [];
-  if (!progression.length) {
-    return `<p class="muted">This unit is not linked to any curriculum threads, so no progression path is available.</p>`;
+function currentUnit() {
+  return (state.subjectData?.units || []).find((u) => u.slug === state.selectedSlug) || null;
+}
+
+/** Gather ALL threads for the unit, chronologically sorted, with a colour each. */
+function buildDependencyThreads(unit) {
+  const progression = (unit.threadProgression || []).filter((t) => t && t.threadSlug);
+  const orderedSlugs = [...new Set(progression.map((t) => t.threadSlug))].sort();
+  const colorIndex = Object.fromEntries(orderedSlugs.map((slug, i) => [slug, i]));
+
+  return progression.map((thread) => {
+    const index = colorIndex[thread.threadSlug];
+    return {
+      slug: thread.threadSlug,
+      title: thread.threadTitle || thread.threadSlug,
+      colorIndex: index,
+      color: THREAD_COLORS[index % THREAD_COLORS.length],
+      prior: sortChronologically((thread.priorUnits || []).filter((u) => u && u.slug)),
+      next: sortChronologically((thread.nextUnits || []).filter((u) => u && u.slug)),
+    };
+  });
+}
+
+/** Merge the prior (or next) units of the included threads, de-duplicated. */
+function collectThreadNodes(threads, side, activeThread) {
+  const included = threads.filter((t) => activeThread === "all" || t.slug === activeThread);
+  const bySlug = new Map();
+  included.forEach((thread) => {
+    (side === "prior" ? thread.prior : thread.next).forEach((node) => {
+      if (bySlug.has(node.slug)) return;
+      bySlug.set(node.slug, {
+        ...node,
+        threadSlug: thread.slug,
+        threadTitle: thread.title,
+        colorIndex: thread.colorIndex,
+        color: thread.color,
+      });
+    });
+  });
+  return sortChronologically([...bySlug.values()]);
+}
+
+function renderDepNode(node, side, availableSlugs) {
+  const ks = [node.keyStageTitle, node.yearTitle].filter(Boolean).join(" · ");
+  const clickable = availableSlugs.has(node.slug);
+  const title = node.title || node.slug;
+  const attrs = `class="dep-card dep-node${clickable ? " is-clickable" : ""}" data-side="${side}" data-slug="${escapeHtml(node.slug)}" data-thread-index="${node.colorIndex}" data-thread-color="${node.color}" style="--thread-color:${node.color}"`;
+  const body = `
+      <span class="dep-card-ks">${escapeHtml(ks || "Linked unit")}</span>
+      <span class="dep-card-title">${escapeHtml(title)}</span>
+      <span class="dep-thread-tag">${escapeHtml(node.threadTitle || "")}</span>`;
+
+  if (clickable) {
+    return `<button type="button" ${attrs} aria-label="Select ${escapeHtml(title)}">${body}</button>`;
+  }
+  return `<div ${attrs} title="This unit belongs to another subject and isn’t loaded here.">${body}</div>`;
+}
+
+function renderDepCenter(unit) {
+  const ks = [unit.keyStageTitle, unit.yearTitle].filter(Boolean).join(" · ");
+  const priorCount = (unit.priorKnowledge || []).length;
+  const badge = priorCount
+    ? `<span class="dep-badge">${priorCount} prior knowledge point${priorCount === 1 ? "" : "s"}</span>`
+    : `<span class="dep-badge dep-badge-muted">No prior knowledge listed</span>`;
+  return `<div class="dep-card dep-card-current dep-node" data-side="current" data-slug="${escapeHtml(unit.slug)}">
+      ${ks ? `<span class="dep-card-ks">${escapeHtml(ks)}</span>` : ""}
+      <span class="dep-card-title">${escapeHtml(unit.title)}</span>
+      ${badge}
+    </div>`;
+}
+
+function renderThreadPills(threads, active) {
+  const pills = [
+    `<button type="button" class="dep-pill${active === "all" ? " is-active" : ""}" data-thread="all">All Threads</button>`,
+    ...threads.map(
+      (t) =>
+        `<button type="button" class="dep-pill${active === t.slug ? " is-active" : ""}" data-thread="${escapeHtml(t.slug)}" style="--thread-color:${t.color}">
+          <span class="dep-pill-dot" aria-hidden="true"></span>${escapeHtml(t.title)}
+        </button>`
+    ),
+  ];
+  return `<div class="dep-controls">
+      <span class="dep-controls-label">Curriculum threads</span>
+      <div class="dep-pills" role="group" aria-label="Filter dependency map by thread">${pills.join("")}</div>
+    </div>`;
+}
+
+function renderSvgDefs(threads) {
+  const seen = new Set();
+  const markers = [];
+  threads.forEach((t) => {
+    if (seen.has(t.colorIndex)) return;
+    seen.add(t.colorIndex);
+    markers.push(
+      `<marker id="dep-arrow-${t.colorIndex}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="${t.color}"/></marker>`
+    );
+  });
+  markers.push(
+    `<marker id="dep-arrow-fallback" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#8a978f"/></marker>`
+  );
+  return `<defs>${markers.join("")}</defs>`;
+}
+
+function renderDependencyMap(unit) {
+  const threads = buildDependencyThreads(unit);
+  if (!threads.length) {
+    return `<p class="muted">This unit is not linked to any curriculum threads, so no dependency map is available.</p>`;
   }
 
-  return progression
-    .map((thread) => {
-      const prior = thread.priorUnits || [];
-      const next = thread.nextUnits || [];
-      const positionLabel =
-        thread.position && thread.total
-          ? `step ${thread.position} of ${thread.total}`
-          : `${thread.total} unit${thread.total === 1 ? "" : "s"}`;
+  const active =
+    state.depFilter !== "all" && threads.some((t) => t.slug === state.depFilter) ? state.depFilter : "all";
+  state.depFilter = active;
 
-      const priorCol = prior.length
-        ? `<div class="thread-stage">${renderThreadChips(prior, "prior")}</div>
-           <span class="thread-arrow" aria-hidden="true">→</span>`
-        : `<span class="thread-unit muted">Starts this thread</span>
-           <span class="thread-arrow" aria-hidden="true">→</span>`;
+  const availableSlugs = new Set((state.subjectData?.units || []).map((u) => u.slug));
+  const priorNodes = collectThreadNodes(threads, "prior", active);
+  const nextNodes = collectThreadNodes(threads, "next", active);
+  const scope = active === "all" ? "linked threads" : "this thread";
 
-      const nextCol = next.length
-        ? `<span class="thread-arrow" aria-hidden="true">→</span>
-           <div class="thread-stage">${renderThreadChips(next, "next")}</div>`
-        : `<span class="thread-arrow" aria-hidden="true">→</span>
-           <span class="thread-unit muted">Final unit in thread</span>`;
+  const priorCol = priorNodes.length
+    ? priorNodes.map((n) => renderDepNode(n, "prior", availableSlugs)).join("")
+    : `<div class="dep-empty">No earlier units in ${scope}.</div>`;
+  const nextCol = nextNodes.length
+    ? nextNodes.map((n) => renderDepNode(n, "next", availableSlugs)).join("")
+    : `<div class="dep-empty">No follow-on units in ${scope}.</div>`;
 
-      return `<div class="thread-block">
-        <p class="thread-title">Thread: ${escapeHtml(thread.threadTitle)}
-          <span class="thread-arrow-label">(${escapeHtml(positionLabel)})</span>
-        </p>
-        <div class="thread-flow">
-          ${priorCol}
-          <div class="thread-stage">
-            <div class="thread-unit current">${escapeHtml(unit.title)}</div>
-          </div>
-          ${nextCol}
+  return `
+    ${renderThreadPills(threads, active)}
+    <div class="dep-map" id="dep-map">
+      <svg class="dep-svg" aria-hidden="true" focusable="false">${renderSvgDefs(threads)}<g class="dep-links"></g></svg>
+      <div class="dep-grid">
+        <div class="dep-col dep-col-prior">
+          <h4 class="dep-col-title">Feeds Into This · Prior Units</h4>
+          <div class="dep-stack">${priorCol}</div>
         </div>
-      </div>`;
-    })
-    .join("");
+        <div class="dep-stage-arrow" aria-hidden="true">↓</div>
+        <div class="dep-col dep-col-current">
+          <h4 class="dep-col-title">Current Focus</h4>
+          <div class="dep-stack">${renderDepCenter(unit)}</div>
+        </div>
+        <div class="dep-stage-arrow" aria-hidden="true">↓</div>
+        <div class="dep-col dep-col-next">
+          <h4 class="dep-col-title">Leads To · Next Units</h4>
+          <div class="dep-stack">${nextCol}</div>
+        </div>
+      </div>
+    </div>
+    <p class="dep-note" id="dep-note" role="status" hidden></p>`;
+}
+
+/** Draw the SVG Bezier connectors between the columns. Safe to call anytime. */
+function drawConnectors() {
+  const map = document.getElementById("dep-map");
+  if (!map) return;
+  const svg = map.querySelector(".dep-svg");
+  const group = svg && svg.querySelector(".dep-links");
+  const center = map.querySelector('.dep-node[data-side="current"]');
+  if (!svg || !group || !center) return;
+
+  const mapRect = map.getBoundingClientRect();
+  const cRect = center.getBoundingClientRect();
+  const centerLeft = { x: cRect.left - mapRect.left, y: cRect.top - mapRect.top + cRect.height / 2 };
+  const centerRight = { x: cRect.right - mapRect.left, y: centerLeft.y };
+
+  group.innerHTML = "";
+
+  const makePath = (fromX, fromY, toX, toY, color, markerId) => {
+    const bend = Math.max(24, Math.abs(toX - fromX) * 0.5);
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", `M ${fromX} ${fromY} C ${fromX + bend} ${fromY} ${toX - bend} ${toY} ${toX} ${toY}`);
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", color);
+    path.setAttribute("stroke-width", "2");
+    path.setAttribute("stroke-opacity", "0.8");
+    path.setAttribute("marker-end", `url(#${markerId})`);
+    path.setAttribute("class", "dep-link");
+    group.appendChild(path);
+  };
+
+  const anchor = (node) => {
+    const r = node.getBoundingClientRect();
+    return {
+      color: node.dataset.threadColor || "#8a978f",
+      markerId: `dep-arrow-${node.dataset.threadIndex ?? "fallback"}`,
+      left: r.left - mapRect.left,
+      right: r.right - mapRect.left,
+      y: r.top - mapRect.top + r.height / 2,
+    };
+  };
+
+  map.querySelectorAll('.dep-node[data-side="prior"]').forEach((node) => {
+    const a = anchor(node);
+    makePath(a.right, a.y, centerLeft.x, centerLeft.y, a.color, a.markerId);
+  });
+  map.querySelectorAll('.dep-node[data-side="next"]').forEach((node) => {
+    const a = anchor(node);
+    makePath(centerRight.x, centerRight.y, a.left, a.y, a.color, a.markerId);
+  });
+}
+
+function onDetailClick(event) {
+  const pill = event.target.closest(".dep-pill");
+  if (pill && pill.dataset.thread) {
+    state.depFilter = pill.dataset.thread;
+    const unit = currentUnit();
+    if (unit) renderDetail(unit);
+    return;
+  }
+  const node = event.target.closest('.dep-node[data-side="prior"], .dep-node[data-side="next"]');
+  if (node && node.dataset.slug) navigateToUnit(node.dataset.slug);
+}
+
+function navigateToUnit(slug) {
+  const unit = (state.subjectData?.units || []).find((u) => u.slug === slug);
+  if (!unit) {
+    flashDepNote("That unit belongs to another subject and isn’t part of the loaded data.");
+    return;
+  }
+  selectUnit(slug); // re-renders the checklist and re-centres the graph
+  const map = document.getElementById("dep-map");
+  if (map && typeof map.scrollIntoView === "function") {
+    map.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+}
+
+function flashDepNote(message) {
+  const note = document.getElementById("dep-note");
+  if (!note) return;
+  note.textContent = message;
+  note.hidden = false;
+  clearTimeout(flashDepNote.timer);
+  flashDepNote.timer = setTimeout(() => {
+    note.hidden = true;
+  }, 4000);
 }
 
 /* ------------------------------------------------------------- copy/export */
