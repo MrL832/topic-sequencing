@@ -6,6 +6,12 @@ name: Update curriculum data & deploy
 #   - on every push to main
 on:
   workflow_dispatch:
+    inputs:
+      subjects:
+        description: "Comma-separated subject slugs (e.g. computing,maths,science) or 'all'"
+        type: string
+        required: false
+        default: "computing,maths,science,english,design-technology"
   schedule:
     - cron: "0 2 * * 0"
   push:
@@ -46,7 +52,7 @@ jobs:
       - name: Fetch Oak curriculum data
         env:
           OAK_API_KEY: ${{ secrets.OAK_API_KEY }}
-        run: python scripts/fetch_oak_data.py
+        run: python scripts/fetch_oak_data.py --subjects "${{ github.event.inputs.subjects || 'computing,maths,science,english,design-technology' }}"
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5

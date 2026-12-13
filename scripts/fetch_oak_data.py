@@ -16,11 +16,14 @@ Usage
 -----
     export OAK_API_KEY=your_key_here          # or put it in a local .env file
     python scripts/fetch_oak_data.py
+    python scripts/fetch_oak_data.py --subjects computing,maths,science
+    python scripts/fetch_oak_data.py --subjects all
     python scripts/fetch_oak_data.py --subjects computing maths --key-stages ks1 ks2
     python scripts/fetch_oak_data.py --output-dir data --delay 0.25
 
-Add more subjects by editing ``DEFAULT_SUBJECTS`` below or by passing
-``--subjects`` on the command line.
+Craft a subject list with ``--subjects`` (comma- or space-separated slugs, or
+``all`` to fetch every subject the API exposes). Edit ``DEFAULT_SUBJECTS`` below
+to change what runs by default.
 """
 
 from __future__ import annotations
@@ -51,9 +54,10 @@ except ImportError:  # pragma: no cover - optional dependency
 
 API_BASE_URL = "https://open-api.thenational.academy/api/v0"
 
-# Default target curriculum. Extend this list (or pass --subjects) to pull in
-# additional subjects such as "maths", "science", "english", etc.
-DEFAULT_SUBJECTS = ["computing"]
+# Default target curriculum - a core set of subjects. Override with
+# ``--subjects`` (comma-separated slugs, space-separated slugs, or ``all``) to
+# pull in others such as "history" or "geography".
+DEFAULT_SUBJECTS = ["computing", "maths", "science", "english", "design-technology"]
 DEFAULT_KEY_STAGES = ["ks1", "ks2", "ks3", "ks4"]
 
 # Rate-limit friendliness: pause between every API call and retry transient
@@ -371,13 +375,31 @@ def build_subject(
     }
 
 
+def parse_subject_selection(values: list[str]) -> list[str]:
+    """Normalise the ``--subjects`` values into an ordered list of slugs.
+
+    Accepts a mix of comma-separated strings and space-separated tokens, so all
+    of ``--subjects computing,maths``, ``--subjects computing maths`` and
+    ``--subjects "computing, maths"`` behave the same. The special token
+    ``all`` is preserved so the caller can expand it to every available subject.
+    """
+    tokens: list[str] = []
+    for value in values:
+        tokens.extend(part.strip().lower() for part in str(value).split(","))
+    # De-duplicate while preserving order.
+    return list(dict.fromkeys(token for token in tokens if token))
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Fetch Oak National Academy curriculum data into static JSON.")
     parser.add_argument(
         "--subjects",
         nargs="+",
         default=DEFAULT_SUBJECTS,
-        help=f"Subject slugs to fetch (default: {' '.join(DEFAULT_SUBJECTS)}).",
+        help=(
+            "Subject slugs to fetch, comma- or space-separated, or 'all' to fetch "
+            f"every available subject (default: {','.join(DEFAULT_SUBJECTS)})."
+        ),
     )
     parser.add_argument(
         "--key-stages",
@@ -421,8 +443,15 @@ def main(argv: list[str] | None = None) -> int:
     key_stages_meta = client.get("key-stages") or []
     ks_title_lookup = {ks.get("slug"): ks.get("title") for ks in key_stages_meta if ks.get("slug")}
 
-    requested_subjects = list(dict.fromkeys(args.subjects))
-    if all_subjects:
+    requested_subjects = parse_subject_selection(args.subjects)
+
+    if "all" in requested_subjects:
+        if not all_subjects:
+            print("ERROR: could not retrieve the subject list to expand 'all'.", file=sys.stderr)
+            return 1
+        requested_subjects = list(dict.fromkeys(all_subjects))
+        print(f"  '--subjects all' -> fetching all {len(requested_subjects)} available subject(s).")
+    elif all_subjects:
         unknown = [s for s in requested_subjects if s not in all_subjects]
         if unknown:
             print(f"  ! unknown subject(s) ignored: {', '.join(unknown)}", file=sys.stderr)

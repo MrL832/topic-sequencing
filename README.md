@@ -72,18 +72,30 @@ python -m http.server 8000
 
 ### Fetching other subjects or key stages
 
-The default target is **Computing across Key Stages 1–4**. Override it on the
-command line:
+By default the build fetches a core set of subjects — **Computing, Maths,
+Science, English and Design & Technology** (across Key Stages 1–4). Override it
+on the command line with comma- or space-separated slugs, or `all`:
 
 ```bash
-python scripts/fetch_oak_data.py --subjects computing maths science \
-    --key-stages ks1 ks2 ks3 ks4
+# Comma-separated slugs
+python scripts/fetch_oak_data.py --subjects computing,maths,science
+
+# Every subject the API exposes
+python scripts/fetch_oak_data.py --subjects all
+
+# Space-separated also works, and you can limit the key stages
+python scripts/fetch_oak_data.py --subjects computing maths --key-stages ks1 ks2
 ```
 
-Or change the `DEFAULT_SUBJECTS` / `DEFAULT_KEY_STAGES` lists near the top of
-[`scripts/fetch_oak_data.py`](scripts/fetch_oak_data.py). Any subject slug
-returned by `GET /subjects` works (e.g. `computing`, `maths`, `science`,
-`english`, `history`, `geography`).
+Each subject is written to its own file (`data/<subject>.json`) and listed in
+`data/subjects.json`, so the front end only downloads a subject's file
+when the teacher selects it. Change the `DEFAULT_SUBJECTS` / `DEFAULT_KEY_STAGES`
+lists near the top of [`scripts/fetch_oak_data.py`](scripts/fetch_oak_data.py) to
+change what runs automatically. Any subject slug returned by `GET /subjects`
+works (e.g. `computing`, `maths`, `science`, `english`, `history`, `geography`).
+
+When triggering the workflow manually you can also type the subject list into
+the **subjects** input (e.g. `computing,maths` or `all`) without editing code.
 
 ## What the data looks like
 
