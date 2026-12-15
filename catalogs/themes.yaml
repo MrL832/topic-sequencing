@@ -1,0 +1,283 @@
+# Canonical computing themes + keyword rules for automatic classification.
+#
+# scripts/build_catalog.py reads this file and assigns every **Oak** unit a
+# `theme` by scoring the unit's title, thread titles, categories, description,
+# "why this why now" and lesson titles against the `keywords` below. The theme
+# with the highest weighted score wins; ties fall back to the order of this list
+# and, if nothing matches at all, to `defaultTheme`.
+#
+# Rules of thumb when editing keywords:
+#   - Lower-case everything; matching is case-insensitive.
+#   - Use short, distinctive terms. Single words match on word boundaries, so
+#     "ai" will not match "said". Multi-word phrases match as plain substrings.
+#   - Themes are matched independently, so overlapping keywords are fine - the
+#     relative score decides the winner.
+
+defaultTheme: Programming & Algorithms
+
+themes:
+  - id: programming-algorithms
+    title: Programming & Algorithms
+    keywords:
+      - algorithm
+      - algorithms
+      - program
+      - programs
+      - programming
+      - code
+      - coding
+      - sequence
+      - sequencing
+      - selection
+      - iteration
+      - loop
+      - loops
+      - variable
+      - variables
+      - function
+      - functions
+      - subroutine
+      - subroutines
+      - procedure
+      - procedures
+      - condition
+      - conditional
+      - boolean
+      - data type
+      - abstraction
+      - decomposition
+      - debugging
+      - debug
+      - recursion
+      - recursive
+      - sorting
+      - searching
+      - search algorithm
+      - computational thinking
+      - python
+      - scratch
+      - block-based
+      - block based
+      - sprite
+      - event-driven
+      - event driven
+
+  - id: physical-computing
+    title: Physical Computing
+    keywords:
+      - micro:bit
+      - microbit
+      - microcontroller
+      - raspberry pi
+      - sensor
+      - sensors
+      - actuator
+      - actuators
+      - robotics
+      - robot
+      - robots
+      - circuit
+      - circuits
+      - breadboard
+      - gpio
+      - arduino
+      - embedded
+      - hardware
+      - physical computing
+      - input device
+      - output device
+      - motor
+      - servo
+      - buzzer
+      - led
+      - leds
+      - wearable
+
+  - id: data-science-information
+    title: Data Science & Information
+    keywords:
+      - data
+      - database
+      - databases
+      - spreadsheet
+      - spreadsheets
+      - sql
+      - query
+      - queries
+      - table
+      - tables
+      - record
+      - records
+      - field
+      - fields
+      - information
+      - visualisation
+      - visualization
+      - chart
+      - charts
+      - graph
+      - graphs
+      - statistics
+      - statistical
+      - dataset
+      - datasets
+      - big data
+      - csv
+      - binary
+      - bits and bytes
+      - encoding
+      - representation
+      - compression
+      - analytics
+      - data logging
+      - data logger
+      - log
+
+  - id: artificial-intelligence
+    title: Artificial Intelligence
+    keywords:
+      - artificial intelligence
+      - machine learning
+      - neural network
+      - neural networks
+      - training data
+      - trained model
+      - classification
+      - classifier
+      - regression
+      - chatbot
+      - large language model
+      - generative
+      - intelligent system
+      - intelligent systems
+      - ai
+      - ml
+      - prompt
+      - prompts
+
+  - id: networks-cybersecurity
+    title: Networks & Cybersecurity
+    keywords:
+      - network
+      - networks
+      - networking
+      - internet
+      - world wide web
+      - the web
+      - website
+      - webpage
+      - packet
+      - packets
+      - ip address
+      - protocol
+      - protocols
+      - router
+      - routers
+      - switch
+      - server
+      - servers
+      - client
+      - dns
+      - http
+      - https
+      - bandwidth
+      - cybersecurity
+      - cyber security
+      - cyber
+      - security
+      - encryption
+      - encrypt
+      - password
+      - passwords
+      - authentication
+      - malware
+      - phishing
+      - firewall
+      - hacking
+      - hacker
+      - online safety
+      - tcp/ip
+      - lan
+      - wan
+      - ethernet
+      - wireless
+      - wifi
+      - cyberattack
+      - cyber attack
+      - vulnerability
+
+  - id: digital-media-creating
+    title: Digital Media & Creating
+    keywords:
+      - image
+      - images
+      - photo
+      - photos
+      - photograph
+      - photography
+      - graphics
+      - graphic
+      - video
+      - videos
+      - audio
+      - sound
+      - animation
+      - animate
+      - 3d
+      - three-dimensional
+      - cad
+      - design
+      - designing
+      - media
+      - editing
+      - edit
+      - music
+      - drawing
+      - draw
+      - bitmap
+      - vector
+      - pixel
+      - pixels
+      - gif
+      - podcast
+      - film
+      - digital art
+      - creative
+      - creating
+      - composition
+      - layout
+
+  - id: impact-ethics-environment
+    title: Impact, Ethics & Environment
+    keywords:
+      - ethics
+      - ethical
+      - unethical
+      - impact
+      - environment
+      - environmental
+      - sustainability
+      - sustainable
+      - e-waste
+      - digital divide
+      - social media
+      - wellbeing
+      - well-being
+      - online behaviour
+      - online behavior
+      - copyright
+      - intellectual property
+      - legal
+      - legislation
+      - society
+      - societal
+      - accessibility
+      - accessible
+      - inclusion
+      - inclusive
+      - responsible
+      - citizenship
+      - digital literacy
+      - freedom of information
+      - bias
+      - surveillance

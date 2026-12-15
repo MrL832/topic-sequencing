@@ -7,7 +7,10 @@ const DATA_DIR = "data/";
 const state = {
   subjectsMeta: null,
   subjectData: null,
-  filters: { keyStage: "", query: "" },
+  providerMeta: [], // [{id, name, shortName, homepage, colour, textColour}]
+  providerById: {}, // id -> provider metadata (from data/providers.json)
+  activeProviders: null, // Set of enabled provider ids (null = all)
+  filters: { keyStage: "", theme: "", query: "" },
   selectedSlug: null,
   depFilter: "all", // active curriculum-thread filter for the dependency map
   depView: "immediate", // "immediate" stepping stones or the "full" KS1-KS4 map
@@ -17,6 +20,10 @@ const state = {
 const els = {
   subjectSelect: document.getElementById("subject-select"),
   keyStageSelect: document.getElementById("keystage-select"),
+  themeField: document.getElementById("theme-field"),
+  themeSelect: document.getElementById("theme-select"),
+  providerField: document.getElementById("provider-field"),
+  providerFilter: document.getElementById("provider-filter"),
   searchInput: document.getElementById("search-input"),
   banner: document.getElementById("banner"),
   content: document.getElementById("content"),
@@ -141,6 +148,16 @@ async function init() {
   els.content.hidden = false;
   setSyncBadge(meta.generatedAt);
 
+  // Provider metadata (badge colours etc.) is optional: the page still works
+  // for Oak-only data if data/providers.json is missing.
+  try {
+    const providers = await fetchJSON(`${DATA_DIR}providers.json`);
+    state.providerMeta = Array.isArray(providers?.providers) ? providers.providers : [];
+  } catch (error) {
+    state.providerMeta = [];
+  }
+  state.providerById = Object.fromEntries(state.providerMeta.map((p) => [p.id, p]));
+
   els.subjectSelect.innerHTML = "";
   meta.subjects.forEach((subject) => {
     const option = document.createElement("option");
@@ -155,6 +172,10 @@ async function init() {
   els.subjectSelect.addEventListener("change", () => loadSubject(els.subjectSelect.value));
   els.keyStageSelect.addEventListener("change", () => {
     state.filters.keyStage = els.keyStageSelect.value;
+    renderUnitList();
+  });
+  els.themeSelect.addEventListener("change", () => {
+    state.filters.theme = els.themeSelect.value;
     renderUnitList();
   });
   els.searchInput.addEventListener("input", () => {
@@ -204,11 +225,72 @@ async function loadSubject(slug) {
 
   state.subjectData = data;
   state.filters.keyStage = "";
+  state.filters.theme = "";
   state.filters.query = "";
   els.searchInput.value = "";
 
   populateKeyStages(data.keyStages || []);
+
+  // Multi-provider subjects (computing) expose a Theme filter and Provider
+  // toggles. Oak-only subjects keep the simple Key Stage + search controls.
+  const multiProvider = Array.isArray(data.providers) && data.providers.length > 1;
+  const themes = Array.isArray(data.themes) ? data.themes : [];
+  populateThemes(themes);
+  renderProviderFilter(multiProvider ? data.providers : []);
+  els.themeField.hidden = !multiProvider || themes.length === 0;
+  els.providerField.hidden = !multiProvider;
+
   renderUnitList();
+}
+
+function populateThemes(themes) {
+  els.themeSelect.innerHTML = "";
+  const all = document.createElement("option");
+  all.value = "";
+  all.textContent = "All themes";
+  els.themeSelect.appendChild(all);
+
+  themes.forEach((theme) => {
+    const option = document.createElement("option");
+    option.value = theme.title;
+    option.textContent = theme.title;
+    els.themeSelect.appendChild(option);
+  });
+  els.themeSelect.value = "";
+  els.themeSelect.disabled = themes.length === 0;
+}
+
+function renderProviderFilter(providerIds) {
+  els.providerFilter.innerHTML = "";
+  if (!providerIds || providerIds.length === 0) {
+    state.activeProviders = null;
+    return;
+  }
+  // Show a toggle for every provider present in the subject, all switched on.
+  const ids = providerIds;
+  state.activeProviders = new Set(ids);
+
+  ids.forEach((id) => {
+    const meta = state.providerById[id] || { id, shortName: id, colour: "", textColour: "#fff" };
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "provider-toggle";
+    button.dataset.provider = id;
+    button.setAttribute("aria-pressed", "true");
+    button.style.setProperty("--provider-color", meta.colour || "#55655d");
+    button.style.setProperty("--provider-soft", `${meta.colour || "#55655d"}1a`);
+    button.innerHTML = `<span class="provider-dot" aria-hidden="true"></span>${escapeHtml(
+      meta.shortName || meta.name || id
+    )}`;
+    button.addEventListener("click", () => {
+      const active = state.activeProviders;
+      if (active.has(id)) active.delete(id);
+      else active.add(id);
+      button.setAttribute("aria-pressed", String(active.has(id)));
+      renderUnitList();
+    });
+    els.providerFilter.appendChild(button);
+  });
 }
 
 function populateKeyStages(keyStages) {
@@ -233,13 +315,18 @@ function populateKeyStages(keyStages) {
 /* ---------------------------------------------------------------- listing */
 
 function filteredUnits() {
-  const { keyStage, query } = state.filters;
+  const { keyStage, theme, query } = state.filters;
   return (state.subjectData.units || []).filter((unit) => {
     if (keyStage && unit.keyStageSlug !== keyStage) return false;
+    if (theme && unit.theme !== theme) return false;
+    if (state.activeProviders && !state.activeProviders.has(unit.provider)) return false;
     if (!query) return true;
     const haystack = [
       unit.title,
       unit.description,
+      unit.summary,
+      unit.statedPrerequisites,
+      unit.theme,
       unit.keyStageTitle,
       unit.yearTitle,
       ...(unit.priorKnowledge || []),
@@ -250,6 +337,22 @@ function filteredUnits() {
       .toLowerCase();
     return haystack.includes(query);
   });
+}
+
+/** Colour-coded provider badge markup, driven by data/providers.json. */
+function providerBadgeHtml(providerId, options = {}) {
+  if (!providerId) return "";
+  const mini = options.mini ? " is-mini" : "";
+  const meta = state.providerById[providerId];
+  if (!meta) {
+    return `<span class="provider-badge is-muted${mini}">${escapeHtml(providerId)}</span>`;
+  }
+  const style = `--provider-color:${escapeHtml(meta.colour || "#55655d")};--provider-text:${escapeHtml(
+    meta.textColour || "#ffffff"
+  )}`;
+  return `<span class="provider-badge${mini}" style="${style}">${escapeHtml(
+    meta.shortName || meta.name || providerId
+  )}</span>`;
 }
 
 function renderUnitList() {
@@ -271,8 +374,14 @@ function renderUnitList() {
     button.innerHTML = `
       <span class="unit-title">${escapeHtml(unit.title)}</span>
       <span class="unit-meta">
+        ${providerBadgeHtml(unit.provider, { mini: true })}
         <span class="chip-mini">${escapeHtml(unit.keyStageTitle || "")}</span>
         <span class="chip-mini">${escapeHtml(unit.yearTitle || "")}</span>
+        ${
+          unit.hasOakPriorKnowledge === false
+            ? `<span class="chip-mini">${escapeHtml(unit.theme || "")}</span>`
+            : ""
+        }
         ${priorCount ? `<span class="chip-mini pk">${priorCount} prior point${priorCount === 1 ? "" : "s"}</span>` : ""}
         ${lessonCount ? `<span class="chip-mini">${lessonCount} lesson${lessonCount === 1 ? "" : "s"}</span>` : ""}
       </span>`;
@@ -297,6 +406,16 @@ function selectUnit(slug) {
 /* ----------------------------------------------------------------- detail */
 
 function renderDetail(unit) {
+  // Pedagogical rule: partner units never carry Oak prior knowledge, so they
+  // get a dedicated view (stated prerequisites + links to related Oak units).
+  if (unit.hasOakPriorKnowledge === false) {
+    renderPartnerDetail(unit);
+    return;
+  }
+  renderOakDetail(unit);
+}
+
+function renderOakDetail(unit) {
   const subjectTitle = state.subjectData?.subject?.title || "";
   const priorPoints = unit.priorKnowledge || [];
 
@@ -347,9 +466,11 @@ function renderDetail(unit) {
     <div class="detail-head">
       <h2>${escapeHtml(unit.title)}</h2>
       <div class="detail-meta">
+        ${providerBadgeHtml(unit.provider)}
         <span class="pill subject">${escapeHtml(subjectTitle)}</span>
         <span class="pill">${escapeHtml(unit.keyStageTitle || "")}</span>
         <span class="pill">${escapeHtml(unit.yearTitle || "")}</span>
+        ${unit.theme ? `<span class="pill">${escapeHtml(unit.theme)}</span>` : ""}
       </div>
     </div>
 
@@ -391,6 +512,100 @@ function renderDetail(unit) {
   state.drawConnectors = drawConnectors;
   const schedule = window.requestAnimationFrame || ((cb) => setTimeout(cb, 0));
   schedule(() => drawConnectors());
+}
+
+/**
+ * Detail view for partner units (micro:bit / Code Club / Digit<all>).
+ *
+ * Partner units never carry Oak prior knowledge, so there is NO "Prior
+ * Knowledge" section. Instead we show the provider's stated prerequisites (only
+ * when non-null), the lesson list and external resource link, plus clickable
+ * links to the Oak units sharing this unit's Key Stage and Theme so teachers can
+ * inspect Oak's statutory prerequisites directly.
+ */
+function renderPartnerDetail(unit) {
+  const subjectTitle = state.subjectData?.subject?.title || "";
+  const meta = state.providerById[unit.provider];
+  const providerName = unit.providerName || (meta && meta.name) || unit.provider || "this provider";
+  const lessons = unit.lessons || [];
+
+  const lessonsList = lessons.length
+    ? `<ol class="lesson-list">${lessons.map((l) => `<li>${escapeHtml(l.title)}</li>`).join("")}</ol>`
+    : `<p class="muted">No lessons were listed for this unit.</p>`;
+
+  const links = [];
+  if (unit.url) {
+    links.push(
+      `<a class="external-link" href="${escapeHtml(unit.url)}" target="_blank" rel="noopener">Open unit resources ↗</a>`
+    );
+  }
+  if (meta && meta.homepage && meta.homepage !== unit.url) {
+    links.push(
+      `<a class="external-link" href="${escapeHtml(meta.homepage)}" target="_blank" rel="noopener">About ${escapeHtml(
+        providerName
+      )} ↗</a>`
+    );
+  }
+
+  const prereqBox = unit.statedPrerequisites
+    ? `<div class="prereq-box"><h4>Provider-stated prerequisites</h4><p>${escapeHtml(
+        unit.statedPrerequisites
+      )}</p></div>`
+    : "";
+
+  const relatedIds = unit.relatedOakUnitIds || [];
+  const relatedItems = relatedIds
+    .map((id) => {
+      const oak = (state.subjectData?.units || []).find((u) => u.slug === id);
+      if (!oak) return "";
+      const ks = [oak.keyStageTitle, oak.yearTitle].filter(Boolean).join(" · ");
+      return `<li><button type="button" class="related-oak-btn" data-slug="${escapeHtml(id)}">
+          <span class="related-oak-ks">${escapeHtml(ks || "Oak unit")}</span>
+          <span class="related-oak-title">${escapeHtml(oak.title)}</span>
+        </button></li>`;
+    })
+    .join("");
+
+  const relatedCard = relatedItems
+    ? `<p class="muted">These Oak units share this unit's Key Stage and Theme. Open one to see the prior knowledge Oak expects.</p>
+       <ul class="related-oak-list">${relatedItems}</ul>`
+    : `<p class="muted">No Oak units currently share this Key Stage and Theme.</p>`;
+
+  els.detail.innerHTML = `
+    <div class="detail-head">
+      <h2>${escapeHtml(unit.title)}</h2>
+      <div class="detail-meta">
+        ${providerBadgeHtml(unit.provider)}
+        <span class="pill subject">${escapeHtml(subjectTitle)}</span>
+        <span class="pill">${escapeHtml(unit.keyStageTitle || "")}</span>
+        ${unit.theme ? `<span class="pill">${escapeHtml(unit.theme)}</span>` : ""}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>About this unit</h3></div>
+      <div class="card-body">
+        ${unit.summary ? `<p>${escapeHtml(unit.summary)}</p>` : `<p class="muted">No summary provided.</p>`}
+        ${prereqBox}
+        <p class="muted">Published by ${escapeHtml(providerName)}. Oak's statutory prior knowledge is not
+        defined for partner units &mdash; open the related Oak units below to check what Oak expects at this
+        Key Stage and Theme.</p>
+        ${links.length ? `<p>${links.join(" &nbsp;·&nbsp; ")}</p>` : ""}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>Lesson Sequence (${lessons.length})</h3></div>
+      <div class="card-body">${lessonsList}</div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>Related Oak Units in this Theme (Check Prerequisites)</h3></div>
+      <div class="card-body">${relatedCard}</div>
+    </div>`;
+
+  // Partner units have no thread progression, so there is nothing to draw.
+  state.drawConnectors = null;
 }
 
 /* --------------------------------------------- curriculum dependency map */
@@ -751,7 +966,12 @@ function onDetailClick(event) {
     return;
   }
   const node = event.target.closest('.dep-node[data-side="prior"], .dep-node[data-side="next"]');
-  if (node && node.dataset.slug) navigateToUnit(node.dataset.slug);
+  if (node && node.dataset.slug) {
+    navigateToUnit(node.dataset.slug);
+    return;
+  }
+  const related = event.target.closest(".related-oak-btn");
+  if (related && related.dataset.slug) navigateToUnit(related.dataset.slug);
 }
 
 function navigateToUnit(slug) {

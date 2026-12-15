@@ -70,7 +70,7 @@ body {
 /* -------------------------------------------------------------- controls */
 .controls {
   display: grid;
-  grid-template-columns: 1fr 1fr 1.6fr;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 1rem;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -105,6 +105,38 @@ body {
 }
 .field select:disabled,
 .field input:disabled { background: #f2f4f2; color: #8a978f; cursor: not-allowed; }
+
+/* Provider filter toggles (only shown for subjects with partner catalogs) */
+.field-providers { grid-column: 1 / -1; }
+.provider-filter { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.provider-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 0.35rem 0.8rem;
+  cursor: pointer;
+}
+.provider-toggle:hover { background: #f2f4f2; }
+.provider-toggle[aria-pressed="true"] {
+  border-color: var(--provider-color, var(--green));
+  background: var(--provider-soft, var(--green-soft));
+}
+.provider-toggle[aria-pressed="false"] { opacity: 0.55; }
+.provider-toggle:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
+.provider-dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  flex: none;
+  background: var(--provider-color, var(--ink-soft));
+}
 
 /* ---------------------------------------------------------------- banner */
 .banner {
@@ -236,6 +268,66 @@ body {
   color: var(--ink-soft);
 }
 .pill.subject { background: var(--green-soft); color: var(--green-dark); }
+
+/* Colour-coded provider badge (driven by data/providers.json) */
+.provider-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  border-radius: 999px;
+  padding: 0.15rem 0.6rem;
+  white-space: nowrap;
+  background: var(--provider-color, var(--ink-soft));
+  color: var(--provider-text, #fff);
+}
+.provider-badge.is-mini {
+  font-size: 0.66rem;
+  padding: 0.06rem 0.5rem;
+}
+.provider-badge.is-muted {
+  background: #eef1ef;
+  color: var(--ink-soft);
+}
+
+/* Partner-unit detail extras */
+.external-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-weight: 600;
+  color: var(--green-dark);
+}
+.prereq-box {
+  background: var(--amber-soft);
+  border: 1px solid #f0d9a8;
+  border-radius: var(--radius-sm);
+  padding: 0.8rem 1rem;
+  margin: 0.9rem 0 0.4rem;
+}
+.prereq-box h4 { margin: 0 0 0.35rem; font-size: 0.88rem; }
+.prereq-box p { margin: 0; }
+.related-oak-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.related-oak-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--green);
+  border-radius: var(--radius-sm);
+  padding: 0.55rem 0.75rem;
+  cursor: pointer;
+}
+.related-oak-btn:hover { background: var(--green-soft); border-color: var(--green); }
+.related-oak-btn:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
+.related-oak-ks { font-size: 0.68rem; font-weight: 600; color: var(--ink-soft); }
+.related-oak-title { font-weight: 600; font-size: 0.9rem; }
 
 .card {
   background: var(--surface);

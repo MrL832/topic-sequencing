@@ -1,0 +1,89 @@
+# Code Club (Raspberry Pi Foundation) - partner curriculum catalog.
+#
+# See catalogs/microbit.yaml for the field reference. Partner units never carry
+# Oak prior-knowledge data (hasOakPriorKnowledge=false, priorKnowledge=null);
+# build_catalog.py cross-links them to the Oak units sharing their
+# (keyStage, theme).
+
+provider: codeclub
+
+units:
+  - slug: codeclub-scratch-space-talk
+    title: "Scratch: Space Talk"
+    keyStages: [ks1, ks2]
+    theme: Programming & Algorithms
+    summary: >
+      Pupils build an animated space scene in Scratch, using sequences of blocks,
+      events and simple loops to make sprites move and talk.
+    url: https://projects.raspberrypi.org/en/projects/space-talk
+    statedPrerequisites: null
+    lessons:
+      - Meet the Scratch editor
+      - Making a sprite move
+      - Adding speech and events
+      - Loops and repetition
+
+  - slug: codeclub-html-css-wanted-poster
+    title: "HTML & CSS: Wanted Poster"
+    keyStages: [ks2, ks3]
+    theme: Digital Media & Creating
+    summary: >
+      Pupils create a styled web poster using HTML for structure and CSS for
+      appearance, choosing fonts, colours and images to communicate a message.
+    url: https://projects.raspberrypi.org/en/projects/wanted-poster
+    statedPrerequisites: null
+    lessons:
+      - Structuring a page with HTML
+      - Styling text with CSS
+      - Adding and positioning images
+      - Publishing and sharing your poster
+
+  - slug: codeclub-python-turtle-graphics
+    title: "Python: Turtle Graphics"
+    keyStages: [ks3]
+    theme: Programming & Algorithms
+    summary: >
+      Pupils write Python programs that draw shapes and patterns with Turtle,
+      using sequences, loops, functions and variables to build up complex images.
+    url: https://projects.raspberrypi.org/en/projects/turtle-graphics
+    statedPrerequisites: >
+      Pupils should be able to write and run a simple Python program that uses
+      print and basic input.
+    lessons:
+      - Your first Turtle program
+      - Drawing shapes with loops
+      - Writing your own functions
+      - Patterns and randomisation
+
+  - slug: codeclub-scratch-chatbot
+    title: "Scratch: Chatbot"
+    keyStages: [ks3, ks4]
+    theme: Artificial Intelligence
+    summary: >
+      Pupils design a chatbot in Scratch that responds to user input, exploring
+      how simple rule-based systems simulate conversation and where they fall
+      short of real artificial intelligence.
+    url: https://projects.raspberrypi.org/en/projects/chatbot
+    statedPrerequisites: >
+      Pupils should be able to use variables, conditionals and user input in
+      Scratch.
+    lessons:
+      - What makes a good chatbot?
+      - Matching keywords and responding
+      - Storing and using variables
+      - Limitations of rule-based chatbots
+
+  - slug: codeclub-how-the-internet-works
+    title: How the Internet Works
+    keyStages: [ks3]
+    theme: Networks & Cybersecurity
+    summary: >
+      Pupils investigate how data travels across networks and the internet,
+      covering packets, IP addresses, DNS and the role of servers and clients.
+    url: https://projects.raspberrypi.org/en/projects/how-the-internet-works
+    statedPrerequisites: null
+    lessons:
+      - What is a network?
+      - Packets and IP addresses
+      - Domain names and DNS
+      - Clients, servers and the web

@@ -62,10 +62,13 @@ pip install -r scripts/requirements.txt
 cp .env.example .env
 #   then edit .env and set OAK_API_KEY=your_key_here
 
-# 3. Fetch the curriculum data into ./data
+# 3. Fetch the Oak curriculum data into ./data
 python scripts/fetch_oak_data.py
 
-# 4. Serve the site (fetch() needs a real web server, not file://)
+# 4. Merge the partner catalogs (micro:bit / Code Club / Digit<all>) and themes
+python scripts/build_catalog.py
+
+# 5. Serve the site (fetch() needs a real web server, not file://)
 python -m http.server 8000
 #   open http://localhost:8000
 ```
@@ -99,13 +102,21 @@ the **subjects** input (e.g. `computing,maths` or `all`) without editing code.
 
 ## What the data looks like
 
-Running the script writes three kinds of file into `data/`:
+Running the scripts writes four kinds of file into `data/`:
 
 | File | Contents |
 | --- | --- |
 | `data/subjects.json` | Subjects + key stages for the dropdowns, plus `generatedAt`. |
 | `data/<subject>.json` | Every unit with its prior knowledge, thread progression, summary and lesson list. |
+| `data/providers.json` | Provider metadata (names, short names, badge colours, homepages) for the badges and provider toggles. |
 | `data/last_updated.json` | Sync timestamp and unit counts (used by the footer badge). |
+
+For **computing** the subject file is enriched by `scripts/build_catalog.py`:
+each Oak unit is tagged with a canonical `theme`, and the partner units from
+`catalogs/*.yaml` are merged in alongside them. Only Oak units carry prior
+knowledge (`hasOakPriorKnowledge: true`); partner units set
+`hasOakPriorKnowledge: false`, `priorKnowledge: null`, and link to the Oak units
+sharing their Key Stage and Theme via `relatedOakUnitIds`.
 
 Each unit in `data/<subject>.json` looks like:
 
@@ -133,10 +144,17 @@ Each unit in `data/<subject>.json` looks like:
 
 ```
 .
-├── .github/workflows/update-and-deploy.yml   # fetch data + deploy to Pages
+├── .github/workflows/update-and-deploy.yml   # fetch data + build catalog + deploy to Pages
 ├── scripts/
 │   ├── fetch_oak_data.py                     # API client + JSON builder
+│   ├── build_catalog.py                      # themes + partner-catalog merge
 │   └── requirements.txt
+├── catalogs/                                 # provider metadata + partner unit catalogs
+│   ├── providers.yaml                        # names, short names, badge colours, homepages
+│   ├── themes.yaml                           # canonical computing themes + keyword rules
+│   ├── microbit.yaml                         # partner units
+│   ├── codeclub.yaml
+│   └── digitall.yaml
 ├── data/                                     # generated JSON (git-ignored) + .gitkeep
 ├── index.html
 ├── styles.css

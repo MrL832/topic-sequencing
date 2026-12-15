@@ -4,6 +4,11 @@ name: Update curriculum data & deploy
 #   - manually from the Actions tab (Run workflow button)
 #   - every Sunday at 02:00 UTC
 #   - on every push to main
+#
+# Only pushes to `main` (plus scheduled/manual runs on `main`) publish to
+# GitHub Pages. Runs from feature branches build the data and upload the
+# artifact but skip the deploy steps, so a feature branch can never overwrite
+# the live site - use a separate preview workflow if you want a preview URL.
 on:
   workflow_dispatch:
     inputs:
@@ -54,10 +59,15 @@ jobs:
           OAK_API_KEY: ${{ secrets.OAK_API_KEY }}
         run: python scripts/fetch_oak_data.py --subjects "${{ github.event.inputs.subjects || 'computing,maths,science,english,design-technology' }}"
 
+      - name: Build multi-provider catalog
+        run: python scripts/build_catalog.py
+
       - name: Configure GitHub Pages
+        if: github.ref == 'refs/heads/main'
         uses: actions/configure-pages@v5
 
       - name: Upload static site artifact
+        if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3
         with:
           # The whole repo root is the static site: index.html, styles.css,
@@ -65,5 +75,7 @@ jobs:
           path: "."
 
       - name: Deploy to GitHub Pages
+        if: github.ref == 'refs/heads/main'
         id: deployment
         uses: actions/deploy-pages@v4
+

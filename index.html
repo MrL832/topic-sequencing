@@ -37,9 +37,19 @@
           <option value="">All key stages</option>
         </select>
       </div>
+      <div class="field" id="theme-field" hidden>
+        <label for="theme-select">Theme</label>
+        <select id="theme-select" disabled>
+          <option value="">All themes</option>
+        </select>
+      </div>
       <div class="field field-search">
         <label for="search-input">Search units &amp; topics</label>
         <input id="search-input" type="search" placeholder="e.g. variables, iteration, networks…" autocomplete="off" disabled />
+      </div>
+      <div class="field field-providers" id="provider-field" hidden>
+        <label id="provider-label">Provider</label>
+        <div id="provider-filter" class="provider-filter" role="group" aria-labelledby="provider-label"></div>
       </div>
     </section>
 

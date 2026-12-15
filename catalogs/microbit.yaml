@@ -1,0 +1,105 @@
+# micro:bit Educational Foundation - partner curriculum catalog.
+#
+# Consumed by scripts/build_catalog.py. Each unit is expanded into one output
+# unit per entry in `keyStages` and merged into data/computing.json.
+#
+#   slug                 Unique, stable id for the unit (no key-stage suffix).
+#   title                Display title.
+#   keyStages            List of key stages this unit targets (ks1-ks4).
+#   theme                One of the canonical themes in themes.yaml.
+#   summary              Short description shown in the detail view.
+#   url                  Public link to the unit's resources.
+#   statedPrerequisites  Free-text prerequisites the provider states, or null.
+#   lessons              Ordered list of lesson titles.
+#
+# Partner units NEVER carry Oak prior-knowledge data: build_catalog.py forces
+# hasOakPriorKnowledge=false and priorKnowledge=null and instead cross-links
+# each unit to the Oak units that share its (keyStage, theme).
+
+provider: microbit
+
+units:
+  - slug: microbit-first-steps
+    title: First Steps with the micro:bit
+    keyStages: [ks2, ks3]
+    theme: Programming & Algorithms
+    summary: >
+      An introduction to the micro:bit and MakeCode. Pupils write, download and
+      run their first block-based programs, using the LEDs, buttons and a simple
+      sequence of instructions.
+    url: https://microbit.org/get-started/first-steps/introduction/
+    statedPrerequisites: null
+    lessons:
+      - What is a micro:bit?
+      - Your first MakeCode program
+      - Using the buttons and display
+      - Adding sound and music
+
+  - slug: microbit-sensors-and-inputs
+    title: Sensors and Inputs
+    keyStages: [ks2, ks3]
+    theme: Physical Computing
+    summary: >
+      Pupils use the micro:bit's built-in sensors (light, temperature, motion,
+      compass) to sense the physical world and respond with outputs such as the
+      LED display and buzzer.
+    url: https://microbit.org/projects/make-it-code-it/light-sensor/
+    statedPrerequisites: >
+      Pupils should be able to write a simple MakeCode program that uses the
+      display and buttons.
+    lessons:
+      - Sensing light and temperature
+      - Motion and gestures
+      - Compass and direction
+      - Offboard sensors and the breakout board
+
+  - slug: microbit-radio-communication
+    title: Radio Communication Between micro:bits
+    keyStages: [ks3]
+    theme: Networks & Cybersecurity
+    summary: >
+      Pupils explore how devices communicate wirelessly by sending and receiving
+      messages between micro:bits over the radio channel, building a simple
+      two-way messaging system.
+    url: https://microbit.org/projects/make-it-code-it/radio-messages/
+    statedPrerequisites: >
+      Pupils should be able to use variables, conditionals and loops in MakeCode.
+    lessons:
+      - Sending a radio message
+      - Channels and groups
+      - Receiving and acting on messages
+      - Design a two-way communicator
+
+  - slug: microbit-data-logging
+    title: Data Logging with the micro:bit
+    keyStages: [ks3, ks4]
+    theme: Data Science & Information
+    summary: >
+      Pupils collect real sensor readings over time, record them as data and
+      visualise the results to look for patterns and draw conclusions.
+    url: https://microbit.org/projects/make-it-code-it/data-logger/
+    statedPrerequisites: >
+      Pupils should be able to read values from a sensor and store them in
+      variables.
+    lessons:
+      - Recording readings with the data logger
+      - Reading data back from the micro:bit
+      - Plotting and interpreting graphs
+      - Designing a data-collection investigation
+
+  - slug: microbit-machine-learning
+    title: Machine Learning on the micro:bit
+    keyStages: [ks4]
+    theme: Artificial Intelligence
+    summary: >
+      Pupils train a simple machine-learning model using the micro:bit's motion
+      data and explore how a trained model can classify gestures they perform.
+    url: https://microbit.org/projects/make-it-code-it/machine-learning/
+    statedPrerequisites: >
+      Pupils should be able to use the accelerometer and write programs that
+      respond to motion.
+    lessons:
+      - What is machine learning?
+      - Collecting training data
+      - Training and testing a model
+      - Limitations and bias in models

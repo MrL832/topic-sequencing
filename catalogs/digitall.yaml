@@ -1,0 +1,91 @@
+# Digit<all> - partner curriculum catalog.
+#
+# See catalogs/microbit.yaml for the field reference. Partner units never carry
+# Oak prior-knowledge data (hasOakPriorKnowledge=false, priorKnowledge=null);
+# build_catalog.py cross-links them to the Oak units sharing their
+# (keyStage, theme).
+
+provider: digitall
+
+units:
+  - slug: digitall-physical-computing-raspberry-pi
+    title: Physical Computing with Raspberry Pi
+    keyStages: [ks3]
+    theme: Physical Computing
+    summary: >
+      Pupils connect LEDs, buttons and sensors to a Raspberry Pi's GPIO pins and
+      control them from Python, building a simple physical computing project.
+    url: https://www.digitall.org.uk/
+    statedPrerequisites: >
+      Pupils should be able to write and run a Python program that uses variables
+      and functions.
+    lessons:
+      - Getting started with GPIO
+      - Lighting an LED from Python
+      - Reading a button and a sensor
+      - Building an interactive device
+
+  - slug: digitall-data-science-with-python
+    title: Data Science with Python
+    keyStages: [ks4]
+    theme: Data Science & Information
+    summary: >
+      Pupils load a real dataset, clean and query it with Python, then create
+      charts to communicate the patterns they find.
+    url: https://www.digitall.org.uk/
+    statedPrerequisites: >
+      Pupils should be able to use lists, loops and functions in Python.
+    lessons:
+      - Loading and inspecting a dataset
+      - Filtering and summarising records
+      - Plotting charts
+      - Telling a story with data
+
+  - slug: digitall-cybersecurity-essentials
+    title: Cybersecurity Essentials
+    keyStages: [ks4]
+    theme: Networks & Cybersecurity
+    summary: >
+      Pupils examine common cyber threats such as phishing and malware, and the
+      defensive techniques - strong authentication, encryption and firewalls -
+      that protect systems and data.
+    url: https://www.digitall.org.uk/
+    statedPrerequisites: null
+    lessons:
+      - Threats to digital systems
+      - Passwords and authentication
+      - Encryption in practice
+      - Defending a network
+
+  - slug: digitall-ai-and-ethics
+    title: Artificial Intelligence and Ethics
+    keyStages: [ks4]
+    theme: Impact, Ethics & Environment
+    summary: >
+      Pupils explore how artificial-intelligence systems are used in society and
+      debate the ethical questions around bias, privacy, accountability and the
+      environmental cost of computing.
+    url: https://www.digitall.org.uk/
+    statedPrerequisites: null
+    lessons:
+      - How AI systems make decisions
+      - Bias and fairness in data
+      - Privacy, consent and surveillance
+      - Computing and the environment
+
+  - slug: digitall-digital-media-storytelling
+    title: Digital Media and Storytelling
+    keyStages: [ks3, ks4]
+    theme: Digital Media & Creating
+    summary: >
+      Pupils combine text, image, audio and video to produce a short digital
+      narrative, considering audience, copyright and responsible use of media.
+    url: https://www.digitall.org.uk/
+    statedPrerequisites: >
+      Pupils should be able to save, organise and export files in a range of
+      media formats.
+    lessons:
+      - Planning a digital story
+      - Capturing image and audio
+      - Editing and assembling media
+      - Copyright and responsible sharing

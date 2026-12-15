@@ -1,0 +1,47 @@
+# Curriculum provider metadata.
+#
+# This file is copied verbatim to data/providers.json by scripts/build_catalog.py
+# and drives the colour-coded provider badges and provider filter toggles on the
+# front end. Each provider needs:
+#
+#   name        Full display name.
+#   shortName   Compact label used on badges and filter toggles.
+#   homepage    Canonical site for the provider.
+#   colour      Badge background (hex).
+#   textColour  Badge text colour (hex) - keep sufficient contrast on `colour`.
+#
+# The `oak` entry MUST stay first: it is the default provider and the only one
+# whose units may carry Oak prior-knowledge data.
+
+providers:
+  oak:
+    id: oak
+    name: Oak National Academy
+    shortName: Oak
+    homepage: https://www.thenational.academy/
+    colour: "#2f6f4f"
+    textColour: "#ffffff"
+
+  microbit:
+    id: microbit
+    name: micro:bit Educational Foundation
+    shortName: micro:bit
+    homepage: https://microbit.org/
+    colour: "#00adef"
+    textColour: "#ffffff"
+
+  codeclub:
+    id: codeclub
+    name: Code Club (Raspberry Pi Foundation)
+    shortName: Code Club
+    homepage: https://codeclub.org/
+    colour: "#e84e0f"
+    textColour: "#ffffff"
+
+  digitall:
+    id: digitall
+    name: Digit<all>
+    shortName: Digit<all>
+    homepage: https://www.digitall.org.uk/
+    colour: "#6a2c8f"
+    textColour: "#ffffff"
