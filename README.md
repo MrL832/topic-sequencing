@@ -72,9 +72,12 @@ python -m http.server 8000
 
 ### Fetching other subjects or key stages
 
-By default the build fetches a core set of subjects — **Computing, Maths,
-Science, English and Design & Technology** (across Key Stages 1–4). Override it
-on the command line with comma- or space-separated slugs, or `all`:
+The scheduled build currently fetches **Computing only**, so the sync finishes
+quickly without hitting Oak's API rate limits. Add more subjects to the
+`--subjects` default in
+[`.github/workflows/update-and-deploy.yml`](.github/workflows/update-and-deploy.yml)
+when you're ready. You can also fetch anything locally with comma- or
+space-separated slugs, or `all`:
 
 ```bash
 # Comma-separated slugs

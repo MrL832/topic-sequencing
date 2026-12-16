@@ -11,7 +11,7 @@ on:
         description: "Comma-separated subject slugs (e.g. computing,maths,science) or 'all'"
         type: string
         required: false
-        default: "computing,maths,science,english,design-technology"
+        default: "computing"
   schedule:
     - cron: "0 2 * * 0"
   push:
@@ -52,7 +52,10 @@ jobs:
       - name: Fetch Oak curriculum data
         env:
           OAK_API_KEY: ${{ secrets.OAK_API_KEY }}
-        run: python scripts/fetch_oak_data.py --subjects "${{ github.event.inputs.subjects || 'computing,maths,science,english,design-technology' }}"
+        # Only Computing for now, so the scheduled/manual sync finishes quickly
+        # without tripping Oak's API rate limits. Add more subjects to the
+        # default below (or the workflow_dispatch input) as capacity allows.
+        run: python scripts/fetch_oak_data.py --subjects "${{ github.event.inputs.subjects || 'computing' }}"
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
