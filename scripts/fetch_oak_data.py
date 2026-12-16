@@ -73,10 +73,12 @@ DEFAULT_SUBJECTS = ["computing", "maths", "science", "english", "design-technolo
 DEFAULT_KEY_STAGES = ["ks1", "ks2", "ks3", "ks4"]
 
 # Rate-limit friendliness: pause between every API call and retry transient
-# failures with a small backoff.
+# failures with bounded exponential backoff (2s, 4s, 8s, …). A numeric
+# ``Retry-After`` header always wins; both are capped so a run can't hang.
 REQUEST_DELAY_SECONDS = 0.25
 MAX_RETRIES = 4
 RETRY_BACKOFF_SECONDS = 2.0
+MAX_BACKOFF_SECONDS = 60.0
 REQUEST_TIMEOUT_SECONDS = 30
 
 DEFAULT_OUTPUT_DIR = "data"
@@ -115,6 +117,22 @@ def utc_now_iso() -> str:
         .isoformat()
         .replace("+00:00", "Z")
     )
+
+
+def retry_wait_seconds(attempt: int, retry_after: str | None = None) -> float:
+    """Seconds to wait before retry number ``attempt`` (1-based).
+
+    A numeric ``Retry-After`` header (as sent with HTTP 429) takes priority;
+    otherwise we fall back to bounded exponential backoff. Anything capped at
+    ``MAX_BACKOFF_SECONDS`` so a throttled run can't hang indefinitely.
+    """
+    if retry_after:
+        try:
+            return min(max(float(retry_after), 0.0), MAX_BACKOFF_SECONDS)
+        except (TypeError, ValueError):
+            # Non-numeric (e.g. an HTTP-date) - fall back to backoff.
+            pass
+    return min(RETRY_BACKOFF_SECONDS * (2 ** (attempt - 1)), MAX_BACKOFF_SECONDS)
 
 
 class OakClient:
@@ -164,7 +182,7 @@ class OakClient:
                 response = self.session.get(url, params=params, timeout=REQUEST_TIMEOUT_SECONDS)
             except requests.exceptions.RequestException as exc:
                 last_error = str(exc)
-                wait = RETRY_BACKOFF_SECONDS * attempt
+                wait = retry_wait_seconds(attempt)
                 print(f"  ! network error on {path} ({exc}); retrying in {wait:.1f}s", file=sys.stderr)
                 time.sleep(wait)
                 continue
@@ -174,11 +192,7 @@ class OakClient:
                 return None
 
             if response.status_code == 429 or response.status_code >= 500:
-                retry_after = response.headers.get("Retry-After")
-                if retry_after and retry_after.isdigit():
-                    wait = float(retry_after)
-                else:
-                    wait = RETRY_BACKOFF_SECONDS * attempt
+                wait = retry_wait_seconds(attempt, response.headers.get("Retry-After"))
                 last_error = f"HTTP {response.status_code}"
                 print(f"  ! {response.status_code} from {path}; retrying in {wait:.1f}s", file=sys.stderr)
                 time.sleep(wait)
