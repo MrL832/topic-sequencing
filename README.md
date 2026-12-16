@@ -99,13 +99,17 @@ the **subjects** input (e.g. `computing,maths` or `all`) without editing code.
 
 ## What the data looks like
 
-Running the script writes three kinds of file into `data/`:
+Running the script writes four kinds of file into `data/`:
 
 | File | Contents |
 | --- | --- |
 | `data/subjects.json` | Subjects + key stages for the dropdowns, plus `generatedAt`. |
-| `data/<subject>.json` | Every unit with its prior knowledge, thread progression, summary and lesson list. |
+| `data/<subject>.json` | Every unit with its prior knowledge, thread progression, summary and lesson list. Kept lightweight so the initial page load stays fast. |
+| `data/<subject>-details.json` | Companion file with per-unit lesson vocabulary + misconceptions, **lazy-loaded on demand** when a teacher taps a unit (never on initial load). |
 | `data/last_updated.json` | Sync timestamp and unit counts (used by the footer badge). |
+
+The details file is only fetched the first time a unit is tapped, then cached in
+memory for the rest of the session, so the default sequence view is unaffected.
 
 Each unit in `data/<subject>.json` looks like:
 
@@ -128,6 +132,33 @@ Each unit in `data/<subject>.json` looks like:
   "lessons": [{ "title": "Structured programs", "order": 1 }]
 }
 ```
+
+And the matching entry in `data/<subject>-details.json` (built from
+`GET /api/v1/lessons/{lesson}/summary`, with keywords/misconceptions
+de-duplicated across the unit's lessons):
+
+```json
+{
+  "units": [
+    {
+      "slug": "programming-subroutines",
+      "title": "Programming subroutines",
+      "keywords": [
+        { "keyword": "subroutine", "description": "A named block of code that can be called repeatedly." }
+      ],
+      "misconceptions": [
+        {
+          "misconception": "A subroutine runs automatically when it is defined.",
+          "response": "A subroutine only runs when it is called; defining it just names the block."
+        }
+      ]
+    }
+  ]
+}
+```
+
+Pass `--skip-details` to skip the companion files entirely (a fast
+sequence-only sync that avoids the extra per-lesson API calls).
 
 ## Project structure
 
