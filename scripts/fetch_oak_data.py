@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
 """Fetch Oak National Academy curriculum data and write static JSON.
 
-This script talks to the Oak Curriculum API (v0) and produces the flat JSON
+This script talks to the Oak Curriculum API and produces the flat JSON
 files that the static GitHub Pages front-end reads:
 
     data/subjects.json          -> subject/key-stage metadata for the dropdowns
     data/<subject>.json         -> full unit data (prior knowledge, threads, lessons)
+    data/<subject>-details.json -> per-unit lesson keywords + misconceptions
     data/last_updated.json      -> sync timestamp + counts for the footer badge
+
+The lightweight ``<subject>.json`` sequence file keeps the initial page load
+fast. The companion ``<subject>-details.json`` file holds the lesson-level
+vocabulary and misconceptions pulled from
+``GET /api/v1/lessons/{lesson}/summary`` and is lazy-loaded by the front end
+only when a teacher taps a unit.
 
 The API key is read from the ``OAK_API_KEY`` environment variable (a GitHub
 Secret in CI) and is only ever sent as an ``Authorization: Bearer`` header - it
@@ -53,6 +60,11 @@ except ImportError:  # pragma: no cover - optional dependency
 # --------------------------------------------------------------------------- #
 
 API_BASE_URL = "https://open-api.thenational.academy/api/v0"
+
+# Lesson summaries (keywords + misconceptions) are documented under v1; the
+# endpoint is byte-for-byte the same as v0 but we follow the version the data
+# contract is documented for.
+LESSON_SUMMARY_BASE_URL = "https://open-api.thenational.academy/api/v1"
 
 # Default target curriculum - a core set of subjects. Override with
 # ``--subjects`` (comma-separated slugs, space-separated slugs, or ``all``) to
@@ -131,14 +143,19 @@ class OakClient:
             time.sleep(self.delay - elapsed)
         self._last_call_at = time.monotonic()
 
-    def get(self, path: str, params: dict | None = None):
+    def get(self, path: str, params: dict | None = None, base_url: str | None = None):
         """GET ``path`` and return decoded JSON, or ``None`` when unavailable.
+
+        ``base_url`` optionally overrides the client's base URL for a single
+        call (used to hit the v1 lesson-summary endpoint while the rest of the
+        sync stays on v0). Throttling and retries are shared across both.
 
         Handles rate limits (HTTP 429, honouring ``Retry-After``) and transient
         server errors with bounded retries. A genuine 404 is treated as "no
         data" and returns ``None`` rather than raising.
         """
-        url = f"{self.base_url}/{path.lstrip('/')}"
+        base = (base_url or self.base_url).rstrip("/")
+        url = f"{base}/{path.lstrip('/')}"
         last_error = "unknown error"
 
         for attempt in range(1, MAX_RETRIES + 1):
@@ -375,6 +392,118 @@ def build_subject(
     }
 
 
+# --------------------------------------------------------------------------- #
+# Lesson-level detail pass (vocabulary + misconceptions)
+# --------------------------------------------------------------------------- #
+
+def _clean_text(value) -> str:
+    """Collapse whitespace in an API string; return "" for None/non-strings."""
+    if value is None:
+        return ""
+    return " ".join(str(value).split())
+
+
+def build_unit_details(client: OakClient, unit: dict) -> tuple[dict, int]:
+    """Fetch every lesson summary of ``unit`` and aggregate its vocabulary.
+
+    Returns ``(details, lesson_summary_count)`` where ``details`` holds the
+    de-duplicated keywords and the misconception/response pairs collected
+    across all of the unit's lessons. Missing or empty arrays are handled
+    gracefully, so a unit with no published keyword data still yields a valid
+    (empty) entry.
+    """
+    keywords: list[dict] = []
+    seen_keywords: set[str] = set()
+    misconceptions: list[dict] = []
+    seen_misconceptions: set[str] = set()
+    lesson_summary_count = 0
+
+    for lesson in unit.get("lessons") or []:
+        lesson_slug = lesson.get("slug")
+        if not lesson_slug:
+            continue
+        # GET /api/v1/lessons/{lesson}/summary exposes the fields we want:
+        #   lessonKeywords                  -> [{ keyword, description }]
+        #   misconceptionsAndCommonMistakes -> [{ misconception, response }]
+        summary = client.get(
+            f"lessons/{lesson_slug}/summary",
+            base_url=LESSON_SUMMARY_BASE_URL,
+        )
+        if not summary:
+            continue
+        lesson_summary_count += 1
+
+        for entry in summary.get("lessonKeywords") or []:
+            if not isinstance(entry, dict):
+                continue
+            keyword = _clean_text(entry.get("keyword"))
+            if not keyword:
+                continue
+            key = keyword.casefold()
+            if key in seen_keywords:
+                continue
+            seen_keywords.add(key)
+            keywords.append(
+                {"keyword": keyword, "description": _clean_text(entry.get("description"))}
+            )
+
+        for entry in summary.get("misconceptionsAndCommonMistakes") or []:
+            if not isinstance(entry, dict):
+                continue
+            misconception = _clean_text(entry.get("misconception"))
+            if not misconception:
+                continue
+            key = misconception.casefold()
+            if key in seen_misconceptions:
+                continue
+            seen_misconceptions.add(key)
+            misconceptions.append(
+                {
+                    "misconception": misconception,
+                    "response": _clean_text(entry.get("response")),
+                }
+            )
+
+    details = {
+        "slug": unit.get("slug"),
+        "title": unit.get("title"),
+        "keywords": keywords,
+        "misconceptions": misconceptions,
+    }
+    return details, lesson_summary_count
+
+
+def build_subject_details(client: OakClient, subject_data: dict) -> dict:
+    """Build the companion ``<subject>-details.json`` payload.
+
+    Walks each unit's lessons, fetching ``/lessons/{lesson}/summary`` once per
+    lesson. The existing client throttle keeps the request rate polite between
+    calls and the retry logic handles 429/5xx, so no extra batching is needed.
+    """
+    units = subject_data.get("units") or []
+    details_units: list[dict] = []
+    total_lessons = 0
+
+    for index, unit in enumerate(units, start=1):
+        details, lesson_summary_count = build_unit_details(client, unit)
+        total_lessons += lesson_summary_count
+        details_units.append(details)
+        print(
+            f"    [{index}/{len(units)}] {unit.get('slug')}: "
+            f"{len(details['keywords'])} keyword(s), "
+            f"{len(details['misconceptions'])} misconception(s) "
+            f"from {lesson_summary_count} lesson(s)"
+        )
+
+    return {
+        "subject": subject_data.get("subject"),
+        "keyStages": subject_data.get("keyStages"),
+        "unitCount": len(details_units),
+        "lessonSummaryCount": total_lessons,
+        "units": details_units,
+    }
+
+
 def parse_subject_selection(values: list[str]) -> list[str]:
     """Normalise the ``--subjects`` values into an ordered list of slugs.
 
@@ -417,6 +546,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=float,
         default=REQUEST_DELAY_SECONDS,
         help=f"Seconds to wait between API calls (default: {REQUEST_DELAY_SECONDS}).",
+    )
+    parser.add_argument(
+        "--skip-details",
+        action="store_true",
+        help=(
+            "Skip the companion <subject>-details.json files. Avoids the extra "
+            "per-lesson API calls, for a fast sequence-only sync."
+        ),
     )
     return parser.parse_args(argv)
 
@@ -476,6 +613,20 @@ def main(argv: list[str] | None = None) -> int:
 
         write_json(output_dir / f"{subject_slug}.json", subject_data)
         print(f"  wrote {output_dir / f'{subject_slug}.json'} ({subject_data['unitCount']} units)")
+
+        # Companion file: lesson-level keywords + misconceptions, lazy-loaded
+        # by the front end so the sequence file above stays small.
+        if not args.skip_details:
+            print(f"  fetching lesson keywords & misconceptions for {subject_slug}...")
+            subject_details = build_subject_details(client, subject_data)
+            subject_details["generatedAt"] = generated_at
+            details_path = output_dir / f"{subject_slug}-details.json"
+            write_json(details_path, subject_details)
+            print(
+                f"  wrote {details_path} "
+                f"({subject_details['unitCount']} units, "
+                f"{subject_details['lessonSummaryCount']} lesson summaries)"
+            )
 
         subjects_summary.append(
             {

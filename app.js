@@ -12,6 +12,13 @@ const state = {
   depFilter: "all", // active curriculum-thread filter for the dependency map
   depView: "immediate", // "immediate" stepping stones or the "full" KS1-KS4 map
   drawConnectors: null, // currently mounted SVG connector renderer, if any
+  // "Prior Misconceptions & Vocabulary" drawer: the lazy-loaded details file
+  // (cached in memory per subject) plus the transient open/tab state.
+  details: { subject: null, bySlug: null, status: "idle", promise: null },
+  drawerOpen: false,
+  drawerUnit: null,
+  drawerTab: "prereq",
+  lastFocused: null,
 };
 
 const els = {
@@ -26,6 +33,14 @@ const els = {
   detail: document.getElementById("detail"),
   detailEmpty: document.getElementById("detail-empty"),
   syncBadge: document.getElementById("sync-badge"),
+  drawer: document.getElementById("unit-drawer"),
+  drawerBackdrop: document.getElementById("drawer-backdrop"),
+  drawerTitle: document.getElementById("drawer-title"),
+  drawerMeta: document.getElementById("drawer-meta"),
+  drawerBuildsOn: document.getElementById("drawer-builds-on"),
+  drawerBody: document.getElementById("drawer-body"),
+  drawerClose: document.getElementById("drawer-close"),
+  drawerTabs: Array.from(document.querySelectorAll(".drawer-tab")),
 };
 
 /* ------------------------------------------------------------------ utils */
@@ -173,6 +188,16 @@ async function init() {
     resizeTimer = setTimeout(() => state.drawConnectors && state.drawConnectors(), 120);
   });
 
+  // Prior-misconceptions drawer wiring: close button, backdrop tap, Escape,
+  // tab switching and click-to-traverse on prerequisite chips.
+  els.drawerClose.addEventListener("click", closeDrawer);
+  els.drawerBackdrop.addEventListener("click", closeDrawer);
+  els.drawerBody.addEventListener("click", onDrawerBodyClick);
+  els.drawerTabs.forEach((tab) =>
+    tab.addEventListener("click", () => setDrawerTab(tab.dataset.tab))
+  );
+  document.addEventListener("keydown", onDrawerKeydown);
+
   await loadSubject(meta.subjects[0].slug);
 }
 
@@ -180,6 +205,9 @@ async function init() {
 
 async function loadSubject(slug) {
   if (!slug) return;
+  closeDrawer();
+  // Drop the previous subject's memoised details file so it is re-fetched.
+  state.details = { subject: null, bySlug: null, status: "idle", promise: null };
   hideBanner();
   els.unitList.innerHTML = '<li><p class="empty-note">Loading units…</p></li>';
   els.unitListEmpty.hidden = true;
@@ -277,7 +305,10 @@ function renderUnitList() {
         ${lessonCount ? `<span class="chip-mini">${lessonCount} lesson${lessonCount === 1 ? "" : "s"}</span>` : ""}
       </span>`;
 
-    button.addEventListener("click", () => selectUnit(unit.slug));
+    button.addEventListener("click", () => {
+      selectUnit(unit.slug);
+      openDrawer(unit.slug);
+    });
     li.appendChild(button);
     els.unitList.appendChild(li);
   });
@@ -292,6 +323,309 @@ function selectUnit(slug) {
   });
   const unit = (state.subjectData.units || []).find((u) => u.slug === slug);
   if (unit) renderDetail(unit);
+}
+
+/* ------------------------------------------- prior-misconceptions drawer */
+
+const PREREQ_MISCONCEPTION_LIMIT = 4;
+
+/**
+ * The nearest prerequisite unit per curriculum thread, de-duplicated. Reusing
+ * the chronologically-rebuilt threads means "builds on" always points at the
+ * unit that immediately precedes this one in each thread.
+ */
+function prerequisiteUnits(unit) {
+  const bySlug = new Map();
+  buildDependencyThreads(unit).forEach((thread) => {
+    const nearest = thread.prior[thread.prior.length - 1];
+    if (nearest && nearest.slug && !bySlug.has(nearest.slug)) {
+      bySlug.set(nearest.slug, nearest);
+    }
+  });
+  return [...bySlug.values()];
+}
+
+/** Resolve (and memoise) the current subject's lazy-loaded details file. */
+async function ensureDetails() {
+  const slug = state.subjectData?.subject?.slug;
+  if (!slug) return state.details;
+  if (state.details.subject !== slug) {
+    state.details = { subject: slug, bySlug: null, status: "loading", promise: null };
+  }
+  const current = state.details;
+  if (current.status === "ready" || current.status === "unavailable") return current;
+  if (!current.promise) {
+    current.promise = (async () => {
+      try {
+        const data = await fetchJSON(`${DATA_DIR}${slug}-details.json`);
+        current.bySlug = new Map((data.units || []).map((u) => [u.slug, u]));
+        current.status = "ready";
+      } catch (error) {
+        current.bySlug = null;
+        current.status = "unavailable";
+      }
+      return current;
+    })();
+  }
+  return current.promise;
+}
+
+/** De-duplicate a keywords / misconceptions array across several units. */
+function aggregateDetails(units, field, textKey) {
+  const seen = new Set();
+  const out = [];
+  units.forEach((unit) => {
+    (unit?.[field] || []).forEach((item) => {
+      const text = String(item?.[textKey] || "").trim();
+      const norm = text.toLowerCase();
+      if (!norm || seen.has(norm)) return;
+      seen.add(norm);
+      out.push(item);
+    });
+  });
+  return out;
+}
+
+function renderVocabPills(keywords) {
+  return `<div class="vocab-pills">${keywords
+    .map((k) => {
+      const tip = k.description ? ` title="${escapeHtml(k.description)}"` : "";
+      return `<span class="vocab-pill"${tip}>${escapeHtml(k.keyword)}</span>`;
+    })
+    .join("")}</div>`;
+}
+
+function renderMisconceptions(items) {
+  return `<ul class="misconception-list">${items
+    .map(
+      (m) => `<li class="misconception">
+        <p class="misconception-claim"><span class="misconception-tag">Misconception</span>${escapeHtml(
+          m.misconception
+        )}</p>
+        ${
+          m.response
+            ? `<p class="misconception-response"><span class="misconception-tag response">Response</span>${escapeHtml(
+                m.response
+              )}</p>`
+            : ""
+        }
+      </li>`
+    )
+    .join("")}</ul>`;
+}
+
+function renderConceptSections(detail, { vocabTitle, miscTitle, emptyScope }) {
+  const keywords = detail.keywords || [];
+  const misconceptions = detail.misconceptions || [];
+  const vocab = keywords.length
+    ? renderVocabPills(keywords)
+    : `<p class="muted">No vocabulary was listed ${escapeHtml(emptyScope)}.</p>`;
+  const misc = misconceptions.length
+    ? renderMisconceptions(misconceptions)
+    : `<p class="muted">No common misconceptions were listed ${escapeHtml(emptyScope)}.</p>`;
+  return `
+    <section class="drawer-section">
+      <h3 class="drawer-section-title">${escapeHtml(vocabTitle)}</h3>
+      ${vocab}
+    </section>
+    <section class="drawer-section">
+      <h3 class="drawer-section-title">${escapeHtml(miscTitle)}</h3>
+      ${misc}
+    </section>`;
+}
+
+function renderDrawerUnavailable(scopeLabel) {
+  return `<div class="drawer-empty">
+    <p>Vocabulary and misconceptions for ${escapeHtml(scopeLabel)} could not be loaded right now.</p>
+    <p class="muted">The sequence view is unaffected — this companion data loads on demand and may not have synced yet.</p>
+  </div>`;
+}
+
+function renderDrawerBody() {
+  const unit = (state.subjectData?.units || []).find((u) => u.slug === state.drawerUnit);
+  if (!unit) return;
+  const ready = state.details.status === "ready";
+
+  if (state.drawerTab === "current") {
+    const own = ready ? state.details.bySlug.get(unit.slug) : null;
+    els.drawerBody.innerHTML = own
+      ? renderConceptSections(own, {
+          vocabTitle: "Key vocabulary in this unit",
+          miscTitle: "Misconceptions to watch for in this unit",
+          emptyScope: "for this unit",
+        })
+      : renderDrawerUnavailable("this unit");
+    return;
+  }
+
+  const prereqs = prerequisiteUnits(unit);
+  if (!prereqs.length) {
+    els.drawerBody.innerHTML = `
+      <div class="drawer-empty">
+        <p><strong>No prerequisite unit.</strong> This unit is a starting point in its
+        curriculum thread, so there is no earlier vocabulary to revise.</p>
+        <p class="muted">Open <em>This Unit&rsquo;s Concepts</em> to see the vocabulary
+        and misconceptions this unit introduces.</p>
+      </div>`;
+    return;
+  }
+  if (!ready) {
+    els.drawerBody.innerHTML = renderDrawerUnavailable("the prerequisite unit(s)");
+    return;
+  }
+
+  const detailUnits = prereqs.map((p) => state.details.bySlug.get(p.slug)).filter(Boolean);
+  els.drawerBody.innerHTML = renderConceptSections(
+    {
+      keywords: aggregateDetails(detailUnits, "keywords", "keyword"),
+      misconceptions: aggregateDetails(detailUnits, "misconceptions", "misconception").slice(
+        0,
+        PREREQ_MISCONCEPTION_LIMIT
+      ),
+    },
+    {
+      vocabTitle: "Vocabulary they should already know",
+      miscTitle: "Misconceptions to watch for",
+      emptyScope: "for the prerequisite unit(s)",
+    }
+  );
+}
+
+function renderDrawerHeader(unit) {
+  els.drawerTitle.textContent = unit.title || "Unit";
+  els.drawerMeta.innerHTML = [unit.keyStageTitle, unit.yearTitle]
+    .filter(Boolean)
+    .map((label) => `<span class="pill">${escapeHtml(label)}</span>`)
+    .join("");
+
+  const available = new Set((state.subjectData?.units || []).map((u) => u.slug));
+  const prereqs = prerequisiteUnits(unit);
+  const chips = prereqs
+    .map((p) => {
+      const title = escapeHtml(p.title || p.slug);
+      return available.has(p.slug)
+        ? `<button type="button" class="drawer-prereq" data-slug="${escapeHtml(p.slug)}">${title}</button>`
+        : `<span class="drawer-prereq-static" title="This unit belongs to another subject and isn’t loaded here.">${title}</span>`;
+    })
+    .join("");
+  els.drawerBuildsOn.innerHTML = `<span class="drawer-builds-label">Builds on</span>${
+    prereqs.length ? chips : `<span class="drawer-prereq-none">No prerequisite unit</span>`
+  }`;
+}
+
+function renderDrawerTabs() {
+  els.drawerTabs.forEach((tab) => {
+    const on = tab.dataset.tab === state.drawerTab;
+    tab.classList.toggle("is-active", on);
+    tab.setAttribute("aria-selected", String(on));
+  });
+  els.drawerBody.setAttribute(
+    "aria-labelledby",
+    state.drawerTab === "current" ? "drawer-tab-current" : "drawer-tab-prereq"
+  );
+}
+
+function showDrawer() {
+  state.drawerOpen = true;
+  els.drawerBackdrop.hidden = false;
+  els.drawer.hidden = false;
+  document.body.classList.add("drawer-open");
+  const raf = window.requestAnimationFrame || ((cb) => setTimeout(cb, 0));
+  raf(() => {
+    if (!state.drawerOpen) return;
+    els.drawer.classList.add("is-open");
+    els.drawerBackdrop.classList.add("is-open");
+  });
+  if (els.drawerClose && typeof els.drawerClose.focus === "function") {
+    els.drawerClose.focus({ preventScroll: true });
+  }
+}
+
+function closeDrawer() {
+  if (!state.drawerOpen) return;
+  state.drawerOpen = false;
+  state.drawerUnit = null;
+  els.drawer.classList.remove("is-open");
+  els.drawerBackdrop.classList.remove("is-open");
+  document.body.classList.remove("drawer-open");
+  window.setTimeout(() => {
+    if (state.drawerOpen) return;
+    els.drawer.hidden = true;
+    els.drawerBackdrop.hidden = true;
+  }, 280);
+  const target = state.lastFocused;
+  state.lastFocused = null;
+  if (target && typeof target.focus === "function" && document.contains(target)) {
+    target.focus({ preventScroll: true });
+  }
+}
+
+function openDrawer(slug) {
+  const unit = (state.subjectData?.units || []).find((u) => u.slug === slug);
+  if (!unit) return;
+  state.drawerUnit = slug;
+  state.drawerTab = "prereq";
+  state.lastFocused = document.activeElement;
+  renderDrawerHeader(unit);
+  renderDrawerTabs();
+  els.drawerBody.innerHTML =
+    '<p class="drawer-loading">Loading vocabulary and misconceptions…</p>';
+  showDrawer();
+  ensureDetails().then(() => {
+    // The user may have closed the drawer or tapped another unit while loading.
+    if (!state.drawerOpen || state.drawerUnit !== slug) return;
+    renderDrawerBody();
+  });
+}
+
+function setDrawerTab(tab) {
+  if (tab !== "prereq" && tab !== "current") return;
+  if (state.drawerTab === tab) return;
+  state.drawerTab = tab;
+  renderDrawerTabs();
+  if (state.details.status !== "ready" && state.details.status !== "unavailable") {
+    els.drawerBody.innerHTML =
+      '<p class="drawer-loading">Loading vocabulary and misconceptions…</p>';
+    return;
+  }
+  renderDrawerBody();
+}
+
+function onDrawerBodyClick(event) {
+  const chip = event.target.closest(".drawer-prereq");
+  if (!chip || !chip.dataset.slug) return;
+  const unit = (state.subjectData?.units || []).find((u) => u.slug === chip.dataset.slug);
+  if (!unit) return;
+  selectUnit(unit.slug);
+  openDrawer(unit.slug);
+}
+
+function onDrawerKeydown(event) {
+  if (!state.drawerOpen) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeDrawer();
+    return;
+  }
+  if (event.key === "Tab") trapDrawerFocus(event);
+}
+
+function trapDrawerFocus(event) {
+  const focusables = Array.from(
+    els.drawer.querySelectorAll(
+      "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])"
+    )
+  );
+  if (!focusables.length) return;
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
 }
 
 /* ----------------------------------------------------------------- detail */
